@@ -32,6 +32,7 @@ import uy.kohesive.injekt.api.get
 enum class MangaCover(val ratio: Float) {
     Square(1f / 1f),
     Book(2f / 3f),
+    Landscape(16f / 10f),
     ;
 
     @Composable

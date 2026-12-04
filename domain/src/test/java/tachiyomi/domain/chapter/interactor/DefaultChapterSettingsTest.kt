@@ -56,6 +56,43 @@ class DefaultChapterSettingsTest {
     }
 
     @Test
+    fun `thumbnail list cover mode is stored without disturbing other chapter flags`() {
+        val manga = Manga.create().copy(
+            chapterFlags = Manga.CHAPTER_SORT_ASC or Manga.CHAPTER_DISPLAY_FILE_NAME,
+        )
+
+        val updated = manga.withChapterCoverDisplayMode(Manga.CHAPTER_COVER_DISPLAY_THUMBNAIL_LIST)
+
+        assertEquals(Manga.CHAPTER_COVER_DISPLAY_THUMBNAIL_LIST, updated.chapterCoverDisplayMode)
+        assertEquals(Manga.CHAPTER_SORT_ASC, updated.chapterFlags and Manga.CHAPTER_SORT_DIR_MASK)
+        assertEquals(Manga.CHAPTER_DISPLAY_FILE_NAME, updated.chapterFlags and Manga.CHAPTER_DISPLAY_MASK)
+    }
+
+    @Test
+    fun `thumbnail list is not treated as a cover grid mode`() {
+        assertFalse(Manga.isChapterCoverGridMode(Manga.CHAPTER_COVER_DISPLAY_TEXT))
+        assertFalse(Manga.isChapterCoverGridMode(Manga.CHAPTER_COVER_DISPLAY_THUMBNAIL_LIST))
+        assertTrue(Manga.isChapterCoverGridMode(Manga.CHAPTER_COVER_DISPLAY_COVER))
+        assertTrue(Manga.isChapterCoverGridMode(Manga.CHAPTER_COVER_DISPLAY_COVER_AND_TITLE))
+        assertTrue(Manga.isChapterCoverGridMode(Manga.CHAPTER_COVER_DISPLAY_COMFORTABLE))
+    }
+
+    @Test
+    fun `switching away from thumbnail list clears bit 19`() {
+        val manga = Manga.create().copy(
+            chapterFlags = Manga.CHAPTER_COVER_DISPLAY_THUMBNAIL_LIST or Manga.CHAPTER_SORT_ASC,
+        )
+
+        val coverAndTitle = manga.withChapterCoverDisplayMode(Manga.CHAPTER_COVER_DISPLAY_COVER_AND_TITLE)
+        assertEquals(Manga.CHAPTER_COVER_DISPLAY_COVER_AND_TITLE, coverAndTitle.chapterCoverDisplayMode)
+        assertEquals(0L, coverAndTitle.chapterFlags and 0x00080000L)
+
+        val text = manga.withChapterCoverDisplayMode(Manga.CHAPTER_COVER_DISPLAY_TEXT)
+        assertEquals(Manga.CHAPTER_COVER_DISPLAY_TEXT, text.chapterCoverDisplayMode)
+        assertEquals(0L, text.chapterFlags and 0x00080000L)
+    }
+
+    @Test
     fun `bulk defaults include managed unfavorited entries once and clear overrides`() = runTest {
         val repository = mockk<MangaRepository>()
         val preferences = LibraryPreferences(InMemoryPreferenceStore())

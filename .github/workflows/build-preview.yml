@@ -1,0 +1,66 @@
+name: Build Preview
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    name: Build Preview App
+    runs-on: 'ubuntu-24.04'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Set up JDK
+        uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v5.2.0
+        with:
+          java-version-file: .github/.java-version
+          distribution: temurin
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y nasm
+
+      - name: Check code format
+        run: ./gradlew spotlessCheck
+
+      - name: Verify E-Ink motion policy
+        run: ./gradlew verifyEInkMotion
+
+      - name: Run unit tests
+        run: ./gradlew testDebugUnitTest
+
+      - name: Verify SQLDelight migrations
+        run: ./gradlew verifySqlDelightMigration
+
+      - name: Build preview app
+        run: ./gradlew assemblePreview
+
+      - name: Upload arm64-v8a preview APK
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: preview-arm64-v8a-${{ github.sha }}
+          if-no-files-found: error
+          path: app/build/outputs/apk/preview/Koharia-v*-preview-arm64-v8a.apk
+
+      - name: Upload universal preview APK
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: preview-universal-${{ github.sha }}
+          if-no-files-found: warn
+          path: app/build/outputs/apk/preview/Koharia-v*-preview.apk

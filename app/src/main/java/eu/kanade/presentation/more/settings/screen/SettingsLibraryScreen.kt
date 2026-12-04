@@ -295,6 +295,7 @@ object SettingsLibraryScreen : SearchableSettings {
                 stringResource(MR.strings.action_display_comfortable_grid),
             Manga.CHAPTER_COVER_DISPLAY_COVER_AND_TITLE to stringResource(MR.strings.action_display_grid),
             Manga.CHAPTER_COVER_DISPLAY_COVER to stringResource(MR.strings.action_display_cover_only_grid),
+            Manga.CHAPTER_COVER_DISPLAY_THUMBNAIL_LIST to stringResource(MR.strings.action_display_thumbnail_list),
             Manga.CHAPTER_COVER_DISPLAY_TEXT to stringResource(MR.strings.action_display_list),
         )
         val chapterCoverDisplayMode by libraryPreferences.chapterCoverDisplayMode.collectAsState()
@@ -342,7 +343,7 @@ object SettingsLibraryScreen : SearchableSettings {
                         libraryColumnsValueString(portraitColumns),
                         libraryColumnsValueString(landscapeColumns),
                     ),
-                    enabled = chapterCoverDisplayMode != Manga.CHAPTER_COVER_DISPLAY_TEXT,
+                    enabled = Manga.isChapterCoverGridMode(chapterCoverDisplayMode),
                     onClick = { showColumnsDialog = true },
                 ),
                 Preference.PreferenceItem.SwitchPreference(

@@ -106,7 +106,7 @@ internal fun LocalFolderDetailContent(
             } != false
     }
     val folderProgress = readProgress[folder.url.trimEnd('/')]
-    val useGrid = displayMode != Manga.CHAPTER_COVER_DISPLAY_TEXT
+    val useGrid = Manga.isChapterCoverGridMode(displayMode)
     val listState = rememberLazyListState()
     val gridState = rememberLazyGridState()
     val downloadEntries = rememberConnectionShelfEntries(
@@ -243,6 +243,18 @@ internal fun LocalFolderDetailContent(
                         downloadEntries[manga.url]?.let { ManualDownloadIndicator(it.downloads(it.total)) }
                     },
                     onChapterSwipe = {},
+                    showThumbnail = displayMode == Manga.CHAPTER_COVER_DISPLAY_THUMBNAIL_LIST,
+                    coverData = if (displayMode == Manga.CHAPTER_COVER_DISPLAY_THUMBNAIL_LIST) {
+                        MangaCover(
+                            manga.id,
+                            manga.source,
+                            manga.favorite,
+                            manga.thumbnailUrl,
+                            manga.coverLastModified,
+                        )
+                    } else {
+                        null
+                    },
                 )
             }
         },

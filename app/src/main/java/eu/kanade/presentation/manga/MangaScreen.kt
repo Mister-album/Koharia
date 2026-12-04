@@ -265,7 +265,7 @@ private fun MangaScreenImpl(
     MangaDetailLayout(
         isTabletUi = isTabletUi,
         useGrid = state.source.mangaBehavior().supportsChapterCoverGrid &&
-            state.manga.chapterCoverDisplayMode != Manga.CHAPTER_COVER_DISPLAY_TEXT,
+            Manga.isChapterCoverGridMode(state.manga.chapterCoverDisplayMode),
         columns = chapterCoverGridColumns,
         refreshing = state.isRefreshingData,
         selectionActive = isAnySelected,
@@ -379,6 +379,9 @@ private fun MangaScreenImpl(
                 chapterSwipeEndAction = chapterSwipeEndAction, onChapterClicked = onChapterClicked,
                 onDownloadChapter = onDownloadChapter, onChapterSelected = onChapterSelected,
                 onChapterSwipe = onChapterSwipe,
+                chapterThumbnailUrl = state.source::connectionChapterThumbnailUrl,
+                showChapterThumbnail = state.source.mangaBehavior().supportsChapterCoverGrid &&
+                    state.manga.chapterCoverDisplayMode == Manga.CHAPTER_COVER_DISPLAY_THUMBNAIL_LIST,
             )
         },
         gridContent = {
@@ -498,6 +501,8 @@ private fun SharedMangaBottomActionMenu(
 private fun LazyListScope.sharedChapterItems(
     serverDownloads: koharia.connection.ui.ConnectionServerDownloadActions?,
     manga: Manga,
+    chapterThumbnailUrl: (String) -> String?,
+    showChapterThumbnail: Boolean,
     chapters: List<ChapterList>,
     showChapterReadProgress: Boolean,
     showChapterFileSize: Boolean,
@@ -527,6 +532,20 @@ private fun LazyListScope.sharedChapterItems(
                 MissingChapterCountListItem(count = item.count)
             }
             is ChapterList.Item -> {
+                val coverData = if (showChapterThumbnail) {
+                    chapterThumbnailUrl(item.chapter.url)?.let { thumbnailUrl ->
+                        MangaCoverModel(
+                            mangaId = item.chapter.id,
+                            sourceId = manga.source,
+                            isMangaFavorite = false,
+                            url = thumbnailUrl,
+                            lastModified = item.chapter.dateUpload,
+                            useCustomCover = false,
+                        )
+                    }
+                } else {
+                    null
+                }
                 MangaChapterListItem(
                     serverDownloadAction = serverDownloads?.let { actions ->
                         { actions.ChapterButton(item.chapter.url, !isAnyChapterSelected) }
@@ -565,6 +584,8 @@ private fun LazyListScope.sharedChapterItems(
                     onChapterSwipe = {
                         onChapterSwipe(item, it)
                     },
+                    showThumbnail = showChapterThumbnail,
+                    coverData = coverData,
                 )
             }
         }
