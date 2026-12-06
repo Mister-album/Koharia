@@ -73,6 +73,8 @@ fun MangaChapterListItem(
     localDownloadIndicator: (@Composable () -> Unit)? = null,
     showThumbnail: Boolean = false,
     coverData: MangaCoverModel? = null,
+    coverRatio: Float = MangaCover.Book.ratio,
+    onCoverSizeResolved: ((width: Int, height: Int) -> Unit)? = null,
 ) {
     val startAction = chapterSwipeStartAction.takeUnless {
         it == LibraryPreferences.ChapterSwipeAction.Download && onDownloadClick == null
@@ -124,12 +126,15 @@ fun MangaChapterListItem(
             verticalAlignment = if (showThumbnail) Alignment.CenterVertically else Alignment.Top,
         ) {
             if (showThumbnail) {
-                MangaCover.Landscape(
+                val thumbnailWidth = ChapterThumbnailHeight * coverRatio
+                MangaCover.Book(
                     data = coverData,
                     shape = MaterialTheme.shapes.small,
+                    coverRatio = coverRatio,
+                    onImageSizeResolved = onCoverSizeResolved,
                     modifier = Modifier
                         .padding(end = 12.dp)
-                        .width(128.dp)
+                        .width(thumbnailWidth)
                         .alpha(if (showReadStatus && read) DISABLED_ALPHA else 1f),
                 )
             }
@@ -285,4 +290,5 @@ private fun swipeAction(
     )
 }
 
+private val ChapterThumbnailHeight = 80.dp
 private val swipeActionThreshold = 56.dp

@@ -30,7 +30,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.library.components.CommonMangaItemDefaults
@@ -110,31 +112,48 @@ fun MangaDetailLayout(
         ) {
             val contents: @Composable () -> Unit = {
                 if (useGrid) {
+                    val gridHorizontalPadding = 16.dp
                     FastScrollLazyVerticalGrid(
                         columns = if (columns == 0) {
                             GridCells.Adaptive(128.dp)
                         } else {
-                            GridCells.Fixed(columns.coerceIn(2, 6))
+                            GridCells.Fixed(columns.coerceIn(1, 6))
                         },
                         modifier = Modifier.fillMaxHeight(),
                         state = gridState,
                         contentPadding = PaddingValues(
-                            start = if (isTabletUi) 12.dp else start + 12.dp,
-                            end = if (isTabletUi) 12.dp else end + 12.dp,
+                            start = if (isTabletUi) gridHorizontalPadding else start + gridHorizontalPadding,
+                            end = if (isTabletUi) gridHorizontalPadding else end + gridHorizontalPadding,
                             top = if (isTabletUi) top else 0.dp,
                             bottom = padding.calculateBottomPadding(),
                         ),
                         topContentPadding = top,
                         endContentPadding = if (isTabletUi) 0.dp else end,
-                        verticalArrangement = Arrangement.spacedBy(CommonMangaItemDefaults.GridVerticalSpacer),
+                        verticalArrangement = Arrangement.Top,
                         horizontalArrangement = Arrangement.spacedBy(CommonMangaItemDefaults.GridHorizontalSpacer),
                     ) {
                         if (!isTabletUi) {
-                            item(key = "detail-info", span = { GridItemSpan(maxLineSpan) }) { info(false, top, 16.dp) }
-                            item(key = "detail-actions", span = { GridItemSpan(maxLineSpan) }) { actions() }
-                            item(key = "detail-summary", span = { GridItemSpan(maxLineSpan) }) { Column { summary() } }
+                            item(key = "detail-info", span = { GridItemSpan(maxLineSpan) }) {
+                                Box(Modifier.horizontalBleed(gridHorizontalPadding)) {
+                                    info(false, top, 0.dp)
+                                }
+                            }
+                            item(key = "detail-actions", span = { GridItemSpan(maxLineSpan) }) {
+                                Box(Modifier.horizontalBleed(gridHorizontalPadding)) {
+                                    actions()
+                                }
+                            }
+                            item(key = "detail-summary", span = { GridItemSpan(maxLineSpan) }) {
+                                Column(Modifier.horizontalBleed(gridHorizontalPadding)) {
+                                    summary()
+                                }
+                            }
                         }
-                        item(key = "detail-count", span = { GridItemSpan(maxLineSpan) }) { contentHeader() }
+                        item(key = "detail-count", span = { GridItemSpan(maxLineSpan) }) {
+                            Box(Modifier.horizontalBleed(gridHorizontalPadding)) {
+                                contentHeader()
+                            }
+                        }
                         gridContent()
                     }
                 } else {
@@ -179,6 +198,32 @@ fun MangaDetailLayout(
             } else {
                 contents()
             }
+        }
+    }
+}
+
+private fun Modifier.horizontalBleed(horizontal: Dp): Modifier {
+    if (horizontal <= 0.dp) return this
+
+    return layout { measurable, constraints ->
+        val horizontalPx = horizontal.roundToPx()
+        val extraWidth = horizontalPx * 2
+        val expandedMaxWidth = if (constraints.hasBoundedWidth) {
+            constraints.maxWidth + extraWidth
+        } else {
+            Constraints.Infinity
+        }
+        val placeable = measurable.measure(
+            constraints.copy(
+                minWidth = (constraints.minWidth + extraWidth).coerceAtMost(expandedMaxWidth),
+                maxWidth = expandedMaxWidth,
+            ),
+        )
+        layout(
+            width = (placeable.width - extraWidth).coerceIn(constraints.minWidth, constraints.maxWidth),
+            height = placeable.height.coerceIn(constraints.minHeight, constraints.maxHeight),
+        ) {
+            placeable.placeRelative(-horizontalPx, 0)
         }
     }
 }

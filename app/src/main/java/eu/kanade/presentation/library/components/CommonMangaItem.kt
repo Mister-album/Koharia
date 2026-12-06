@@ -82,6 +82,8 @@ fun MangaCompactGridItem(
     coverBadgeEnd: @Composable (RowScope.() -> Unit)? = null,
     coverBadgeEndModifier: Modifier = Modifier,
     coverOverlay: (@Composable BoxScope.() -> Unit)? = null,
+    coverRatio: Float = MangaCover.Book.ratio,
+    onCoverSizeResolved: ((width: Int, height: Int) -> Unit)? = null,
 ) {
     GridItemSelectable(
         isSelected = isSelected,
@@ -95,8 +97,11 @@ fun MangaCompactGridItem(
                         .fillMaxWidth()
                         .alpha(if (isSelected) GRID_SELECTED_COVER_ALPHA else coverAlpha),
                     data = coverData,
+                    coverRatio = coverRatio,
+                    onImageSizeResolved = onCoverSizeResolved,
                 )
             },
+            coverRatio = coverRatio,
             badgesStart = coverBadgeStart,
             badgesEnd = coverBadgeEnd,
             badgesEndModifier = coverBadgeEndModifier,
@@ -192,6 +197,8 @@ fun MangaComfortableGridItem(
     coverBadgeEndModifier: Modifier = Modifier,
     coverOverlay: (@Composable BoxScope.() -> Unit)? = null,
     onClickContinueReading: (() -> Unit)? = null,
+    coverRatio: Float = MangaCover.Book.ratio,
+    onCoverSizeResolved: ((width: Int, height: Int) -> Unit)? = null,
 ) {
     GridItemSelectable(
         isSelected = isSelected,
@@ -206,8 +213,11 @@ fun MangaComfortableGridItem(
                             .fillMaxWidth()
                             .alpha(if (isSelected) GRID_SELECTED_COVER_ALPHA else coverAlpha),
                         data = coverData,
+                        coverRatio = coverRatio,
+                        onImageSizeResolved = onCoverSizeResolved,
                     )
                 },
+                coverRatio = coverRatio,
                 badgesStart = coverBadgeStart,
                 badgesEnd = coverBadgeEnd,
                 badgesEndModifier = coverBadgeEndModifier,
@@ -248,11 +258,12 @@ private fun MangaGridCover(
     badgesEndModifier: Modifier = Modifier,
     content: @Composable (BoxScope.() -> Unit)? = null,
     overlay: @Composable (BoxScope.() -> Unit)? = null,
+    coverRatio: Float = MangaCover.Book.ratio,
 ) {
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .aspectRatio(MangaCover.Book.ratio),
+            .aspectRatio(coverRatio),
     ) {
         cover()
         content?.invoke(this)

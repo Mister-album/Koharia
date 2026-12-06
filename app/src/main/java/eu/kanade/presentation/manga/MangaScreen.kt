@@ -25,8 +25,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.animateFloatingActionButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
@@ -44,19 +47,23 @@ import androidx.compose.ui.util.fastMap
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.presentation.components.relativeDateText
+import eu.kanade.presentation.library.components.CommonMangaItemDefaults
 import eu.kanade.presentation.library.components.DownloadedCorner
 import eu.kanade.presentation.library.components.MangaComfortableGridItem
 import eu.kanade.presentation.library.components.MangaCompactGridItem
+import eu.kanade.presentation.manga.components.ChapterCoverRatioCache
 import eu.kanade.presentation.manga.components.ChapterDownloadAction
 import eu.kanade.presentation.manga.components.ChapterHeader
 import eu.kanade.presentation.manga.components.ExpandableMangaDescription
 import eu.kanade.presentation.manga.components.MangaActionRow
 import eu.kanade.presentation.manga.components.MangaBottomActionMenu
 import eu.kanade.presentation.manga.components.MangaChapterListItem
+import eu.kanade.presentation.manga.components.MangaCover
 import eu.kanade.presentation.manga.components.MangaDetailLayout
 import eu.kanade.presentation.manga.components.MangaInfoBox
 import eu.kanade.presentation.manga.components.MangaToolbar
 import eu.kanade.presentation.manga.components.MissingChapterCountListItem
+import eu.kanade.presentation.manga.components.resolveChapterCoverRatio
 import eu.kanade.presentation.util.formatChapterNumber
 import eu.kanade.tachiyomi.data.download.model.Download
 import eu.kanade.tachiyomi.source.Source
@@ -260,6 +267,25 @@ private fun MangaScreenImpl(
     }
     val chapters = state.processedChapters
     val listItem = state.chapterListItems
+    val coverRatioCacheKey = "${state.manga.source}:${state.manga.id}"
+    var chapterCoverRatio by remember(coverRatioCacheKey) {
+        mutableFloatStateOf(ChapterCoverRatioCache.get(coverRatioCacheKey) ?: MangaCover.Book.ratio)
+    }
+    var chapterCoverRatioResolved by remember(coverRatioCacheKey) {
+        mutableStateOf(ChapterCoverRatioCache.get(coverRatioCacheKey) != null)
+    }
+    val onChapterCoverSizeResolved: (Int, Int) -> Unit = remember(coverRatioCacheKey) {
+        { width, height ->
+            if (!chapterCoverRatioResolved) {
+                val resolved = resolveChapterCoverRatio(width, height)
+                if (resolved != null) {
+                    chapterCoverRatioResolved = true
+                    ChapterCoverRatioCache.put(coverRatioCacheKey, resolved)
+                    chapterCoverRatio = resolved
+                }
+            }
+        }
+    }
     val isAnySelected = state.isAnySelected
     BackHandler(enabled = isAnySelected) { onAllChapterSelected(false) }
     MangaDetailLayout(
@@ -382,6 +408,8 @@ private fun MangaScreenImpl(
                 chapterThumbnailUrl = state.source::connectionChapterThumbnailUrl,
                 showChapterThumbnail = state.source.mangaBehavior().supportsChapterCoverGrid &&
                     state.manga.chapterCoverDisplayMode == Manga.CHAPTER_COVER_DISPLAY_THUMBNAIL_LIST,
+                coverRatio = chapterCoverRatio,
+                onCoverSizeResolved = onChapterCoverSizeResolved,
             )
         },
         gridContent = {
@@ -395,6 +423,8 @@ private fun MangaScreenImpl(
                 isAnyChapterSelected = isAnySelected,
                 onChapterClicked = onChapterClicked,
                 onChapterSelected = onChapterSelected,
+                coverRatio = chapterCoverRatio,
+                onCoverSizeResolved = onChapterCoverSizeResolved,
             )
         },
         bottomBar = {
@@ -514,6 +544,8 @@ private fun LazyListScope.sharedChapterItems(
     onDownloadChapter: ((List<ChapterList.Item>, ChapterDownloadAction) -> Unit)?,
     onChapterSelected: (ChapterList.Item, Boolean, Boolean) -> Unit,
     onChapterSwipe: (ChapterList.Item, LibraryPreferences.ChapterSwipeAction) -> Unit,
+    coverRatio: Float = MangaCover.Book.ratio,
+    onCoverSizeResolved: ((width: Int, height: Int) -> Unit)? = null,
 ) {
     items(
         items = chapters,
@@ -586,6 +618,8 @@ private fun LazyListScope.sharedChapterItems(
                     },
                     showThumbnail = showChapterThumbnail,
                     coverData = coverData,
+                    coverRatio = coverRatio,
+                    onCoverSizeResolved = onCoverSizeResolved.takeIf { coverData != null },
                 )
             }
         }
@@ -602,6 +636,8 @@ private fun LazyGridScope.sharedChapterGridItems(
     isAnyChapterSelected: Boolean,
     onChapterClicked: (Chapter) -> Unit,
     onChapterSelected: (ChapterList.Item, Boolean, Boolean) -> Unit,
+    coverRatio: Float = MangaCover.Book.ratio,
+    onCoverSizeResolved: ((width: Int, height: Int) -> Unit)? = null,
 ) {
     gridItems(
         items = chapters,
@@ -682,30 +718,36 @@ private fun LazyGridScope.sharedChapterGridItems(
                     null
                 }
 
-                if (manga.chapterCoverDisplayMode == Manga.CHAPTER_COVER_DISPLAY_COMFORTABLE) {
-                    MangaComfortableGridItem(
-                        coverData = coverData,
-                        title = chapterTitleWithFileSize(manga, item, showChapterFileSize),
-                        isSelected = item.selected,
-                        coverOverlay = coverOverlay,
-                        onLongClick = onLongClick,
-                        onClick = onClick,
-                    )
-                } else {
-                    MangaCompactGridItem(
-                        coverData = coverData,
-                        title = if (
-                            manga.chapterCoverDisplayMode == Manga.CHAPTER_COVER_DISPLAY_COVER_AND_TITLE
-                        ) {
-                            chapterTitleWithFileSize(manga, item, showChapterFileSize)
-                        } else {
-                            null
-                        },
-                        isSelected = item.selected,
-                        coverOverlay = coverOverlay,
-                        onLongClick = onLongClick,
-                        onClick = onClick,
-                    )
+                Box(modifier = Modifier.padding(top = CommonMangaItemDefaults.GridVerticalSpacer)) {
+                    if (manga.chapterCoverDisplayMode == Manga.CHAPTER_COVER_DISPLAY_COMFORTABLE) {
+                        MangaComfortableGridItem(
+                            coverData = coverData,
+                            title = chapterTitleWithFileSize(manga, item, showChapterFileSize),
+                            isSelected = item.selected,
+                            coverOverlay = coverOverlay,
+                            coverRatio = coverRatio,
+                            onCoverSizeResolved = onCoverSizeResolved.takeIf { coverData != null },
+                            onLongClick = onLongClick,
+                            onClick = onClick,
+                        )
+                    } else {
+                        MangaCompactGridItem(
+                            coverData = coverData,
+                            title = if (
+                                manga.chapterCoverDisplayMode == Manga.CHAPTER_COVER_DISPLAY_COVER_AND_TITLE
+                            ) {
+                                chapterTitleWithFileSize(manga, item, showChapterFileSize)
+                            } else {
+                                null
+                            },
+                            isSelected = item.selected,
+                            coverOverlay = coverOverlay,
+                            coverRatio = coverRatio,
+                            onCoverSizeResolved = onCoverSizeResolved.takeIf { coverData != null },
+                            onLongClick = onLongClick,
+                            onClick = onClick,
+                        )
+                    }
                 }
             }
         }

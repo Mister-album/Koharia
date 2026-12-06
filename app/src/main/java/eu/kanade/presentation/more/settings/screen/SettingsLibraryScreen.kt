@@ -309,7 +309,7 @@ object SettingsLibraryScreen : SearchableSettings {
                 title = stringResource(MR.strings.pref_chapter_grid_columns),
                 portraitTitle = stringResource(MR.strings.pref_chapter_columns_portrait),
                 landscapeTitle = stringResource(MR.strings.pref_chapter_columns_landscape),
-                columnsRange = 2..6,
+                columnsRange = 1..6,
                 portraitColumns = portraitColumns,
                 landscapeColumns = landscapeColumns,
                 onDismiss = { showColumnsDialog = false },
@@ -343,7 +343,6 @@ object SettingsLibraryScreen : SearchableSettings {
                         libraryColumnsValueString(portraitColumns),
                         libraryColumnsValueString(landscapeColumns),
                     ),
-                    enabled = Manga.isChapterCoverGridMode(chapterCoverDisplayMode),
                     onClick = { showColumnsDialog = true },
                 ),
                 Preference.PreferenceItem.SwitchPreference(

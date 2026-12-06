@@ -42,9 +42,11 @@ enum class MangaCover(val ratio: Float) {
         contentDescription: String = "",
         shape: Shape = MaterialTheme.shapes.extraSmall,
         onClick: (() -> Unit)? = null,
+        coverRatio: Float = ratio,
+        onImageSizeResolved: ((width: Int, height: Int) -> Unit)? = null,
     ) {
         val coverModifier = modifier
-            .aspectRatio(ratio)
+            .aspectRatio(coverRatio)
             .clip(shape)
             .then(
                 if (onClick != null) {
@@ -74,6 +76,16 @@ enum class MangaCover(val ratio: Float) {
                 contentDescription = contentDescription,
                 modifier = coverModifier,
                 contentScale = ContentScale.Crop,
+                onSuccess = if (onImageSizeResolved != null) {
+                    { state ->
+                        val image = state.result.image
+                        if (image.width > 0 && image.height > 0) {
+                            onImageSizeResolved(image.width, image.height)
+                        }
+                    }
+                } else {
+                    null
+                },
                 loading = {
                     Box(
                         modifier = Modifier
