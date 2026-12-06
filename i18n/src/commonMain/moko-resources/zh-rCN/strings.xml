@@ -81,6 +81,7 @@
     <string name="action_display">显示</string>
     <string name="action_display_grid">紧凑网格</string>
     <string name="action_display_list">列表</string>
+    <string name="action_display_thumbnail_list">缩略图列表</string>
     <string name="action_cancel">取消</string>
     <string name="action_sort">排序</string>
     <string name="action_install">安装</string>

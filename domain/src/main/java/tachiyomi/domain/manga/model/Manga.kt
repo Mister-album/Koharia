@@ -119,7 +119,14 @@ data class Manga(
         const val CHAPTER_COVER_DISPLAY_COVER = 0x00200000L
         const val CHAPTER_COVER_DISPLAY_COVER_AND_TITLE = 0x00400000L
         const val CHAPTER_COVER_DISPLAY_COMFORTABLE = 0x00600000L
-        const val CHAPTER_COVER_DISPLAY_MASK = 0x00600000L
+        const val CHAPTER_COVER_DISPLAY_THUMBNAIL_LIST = 0x00080000L
+        const val CHAPTER_COVER_DISPLAY_MASK = 0x00680000L
+
+        fun isChapterCoverGridMode(mode: Long): Boolean {
+            val normalized = mode and CHAPTER_COVER_DISPLAY_MASK
+            return normalized != CHAPTER_COVER_DISPLAY_TEXT &&
+                normalized != CHAPTER_COVER_DISPLAY_THUMBNAIL_LIST
+        }
 
         fun create() = Manga(
             id = -1L,

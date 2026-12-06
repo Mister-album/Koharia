@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Circle
@@ -30,6 +31,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -44,6 +46,7 @@ import tachiyomi.presentation.core.components.material.DISABLED_ALPHA
 import tachiyomi.presentation.core.components.material.SECONDARY_ALPHA
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.selectedBackground
+import tachiyomi.domain.manga.model.MangaCover as MangaCoverModel
 
 @Composable
 fun MangaChapterListItem(
@@ -68,6 +71,10 @@ fun MangaChapterListItem(
     modifier: Modifier = Modifier,
     serverDownloadAction: (@Composable () -> Unit)? = null,
     localDownloadIndicator: (@Composable () -> Unit)? = null,
+    showThumbnail: Boolean = false,
+    coverData: MangaCoverModel? = null,
+    coverRatio: Float = MangaCover.Book.ratio,
+    onCoverSizeResolved: ((width: Int, height: Int) -> Unit)? = null,
 ) {
     val startAction = chapterSwipeStartAction.takeUnless {
         it == LibraryPreferences.ChapterSwipeAction.Download && onDownloadClick == null
@@ -110,8 +117,28 @@ fun MangaChapterListItem(
                     onClick = onClick,
                     onLongClick = onLongClick,
                 )
-                .padding(start = 16.dp, top = 12.dp, end = 8.dp, bottom = 12.dp),
+                .padding(
+                    start = 16.dp,
+                    top = if (showThumbnail) 8.dp else 12.dp,
+                    end = 8.dp,
+                    bottom = if (showThumbnail) 8.dp else 12.dp,
+                ),
+            verticalAlignment = if (showThumbnail) Alignment.CenterVertically else Alignment.Top,
         ) {
+            if (showThumbnail) {
+                val thumbnailWidth = ChapterThumbnailHeight * coverRatio
+                MangaCover.Book(
+                    data = coverData,
+                    shape = MaterialTheme.shapes.small,
+                    coverRatio = coverRatio,
+                    onImageSizeResolved = onCoverSizeResolved,
+                    modifier = Modifier
+                        .padding(end = 12.dp)
+                        .width(thumbnailWidth)
+                        .alpha(if (showReadStatus && read) DISABLED_ALPHA else 1f),
+                )
+            }
+
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -143,9 +170,9 @@ fun MangaChapterListItem(
                     Text(
                         text = title,
                         style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1,
+                        maxLines = if (showThumbnail) 2 else 1,
                         overflow = TextOverflow.Ellipsis,
-                        onTextLayout = { textHeight = it.size.height },
+                        onTextLayout = { textHeight = it.size.height / it.lineCount.coerceAtLeast(1) },
                         color = LocalContentColor.current.copy(
                             alpha = if (showReadStatus && read) DISABLED_ALPHA else 1f,
                         ),
@@ -263,4 +290,5 @@ private fun swipeAction(
     )
 }
 
+private val ChapterThumbnailHeight = 80.dp
 private val swipeActionThreshold = 56.dp

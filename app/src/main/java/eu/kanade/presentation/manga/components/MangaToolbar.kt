@@ -123,7 +123,7 @@ fun MangaToolbar(
                         add(
                             AppBar.Action(
                                 title = stringResource(MR.strings.action_display_mode),
-                                icon = if (chapterCoverDisplayMode == Manga.CHAPTER_COVER_DISPLAY_TEXT) {
+                                icon = if (!Manga.isChapterCoverGridMode(chapterCoverDisplayMode)) {
                                     Icons.AutoMirrored.Filled.ViewList
                                 } else {
                                     Icons.Filled.ViewModule
@@ -227,6 +227,7 @@ fun MangaToolbar(
                             Manga.CHAPTER_COVER_DISPLAY_COMFORTABLE,
                         MR.strings.action_display_grid to Manga.CHAPTER_COVER_DISPLAY_COVER_AND_TITLE,
                         MR.strings.action_display_cover_only_grid to Manga.CHAPTER_COVER_DISPLAY_COVER,
+                        MR.strings.action_display_thumbnail_list to Manga.CHAPTER_COVER_DISPLAY_THUMBNAIL_LIST,
                         MR.strings.action_display_list to Manga.CHAPTER_COVER_DISPLAY_TEXT,
                     ).forEach { (titleRes, mode) ->
                         RadioMenuItem(

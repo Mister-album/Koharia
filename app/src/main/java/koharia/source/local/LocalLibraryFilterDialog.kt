@@ -271,7 +271,7 @@ internal fun localSortIndex(mode: Long): Int = when (mode) {
 }
 
 internal fun Long.toLocalLibraryDisplayMode(): LibraryDisplayMode = when (this) {
-    Manga.CHAPTER_COVER_DISPLAY_TEXT -> LibraryDisplayMode.List
+    Manga.CHAPTER_COVER_DISPLAY_TEXT, Manga.CHAPTER_COVER_DISPLAY_THUMBNAIL_LIST -> LibraryDisplayMode.List
     Manga.CHAPTER_COVER_DISPLAY_COVER -> LibraryDisplayMode.CoverOnlyGrid
     Manga.CHAPTER_COVER_DISPLAY_COMFORTABLE -> LibraryDisplayMode.ComfortableGrid
     else -> LibraryDisplayMode.CompactGrid
