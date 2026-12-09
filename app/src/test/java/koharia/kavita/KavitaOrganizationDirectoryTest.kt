@@ -1,0 +1,86 @@
+package koharia.kavita
+
+import com.sun.net.httpserver.HttpServer
+import koharia.connection.ConnectionOrganizationEntry
+import koharia.connection.ConnectionOrganizationPage
+import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.AfterEach
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNotEquals
+import org.junit.jupiter.api.Test
+import java.net.InetSocketAddress
+
+class KavitaOrganizationDirectoryTest {
+    private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0).apply {
+        createContext("/") { exchange ->
+            val path = exchange.requestURI.path
+            val body = when {
+                path.endsWith("authenticate") || path.endsWith("refresh-account") ->
+                    """{"id":1,"username":"reader","token":"fixture","roles":["Login"],"kavitaVersion":"0.9.1.4"}"""
+                path.endsWith("/Collection") ->
+                    """[{"id":10,"title":"DC Absolute","itemCount":4},{"id":11,"title":"Sci-Fi","itemCount":2}]"""
+                path.endsWith("ReadingList/lists") ->
+                    """[{"id":20,"title":"Flashpoint","name":"Flashpoint","itemCount":5},{"id":21,"title":"","name":"Crisis","itemCount":3}]"""
+                else -> "[]"
+            }.toByteArray()
+            if (path.endsWith("ReadingList/lists")) {
+                exchange.responseHeaders.add(
+                    "Pagination",
+                    """{"currentPage":1,"itemsPerPage":100,"totalItems":2,"totalPages":1}""",
+                )
+            }
+            exchange.sendResponseHeaders(200, body.size.toLong())
+            exchange.responseBody.use { it.write(body) }
+            exchange.close()
+        }
+        start()
+    }
+
+    private val api = KavitaApiClient(
+        okhttp3.OkHttpClient(),
+        "http://127.0.0.1:${server.address.port}",
+        "fixture",
+        "test",
+    )
+
+    @AfterEach
+    fun close() {
+        api.close()
+        server.stop(0)
+    }
+
+    @Test
+    fun `entries maps collections and reading lists with title fallback`() = runTest {
+        val catalog = KavitaCatalog(1L, "acc-a", MemoryKavitaRepository(), api) {}
+        val directory = KavitaOrganizationDirectory(
+            connectionId = 1L,
+            namespace = "1-acc-a",
+            catalogProvider = { catalog },
+            activeCheck = {},
+        )
+
+        val entries = directory.entries(
+            listOf(ConnectionOrganizationPage.COLLECTIONS, ConnectionOrganizationPage.READ_LISTS),
+            refresh = true,
+        )
+
+        assertEquals(
+            listOf(
+                ConnectionOrganizationEntry(ConnectionOrganizationPage.COLLECTIONS, "10", "DC Absolute"),
+                ConnectionOrganizationEntry(ConnectionOrganizationPage.COLLECTIONS, "11", "Sci-Fi"),
+                ConnectionOrganizationEntry(ConnectionOrganizationPage.READ_LISTS, "20", "Flashpoint"),
+                ConnectionOrganizationEntry(ConnectionOrganizationPage.READ_LISTS, "21", "Crisis"),
+            ),
+            entries,
+        )
+    }
+
+    @Test
+    fun `directory namespaces isolate different accounts`() {
+        val catalog = KavitaCatalog(1L, "acc-a", MemoryKavitaRepository(), api) {}
+        val first = KavitaOrganizationDirectory(1L, "1-acc-a", { catalog }, {})
+        val second = KavitaOrganizationDirectory(1L, "1-acc-b", { catalog }, {})
+
+        assertNotEquals(first.namespace, second.namespace)
+    }
+}

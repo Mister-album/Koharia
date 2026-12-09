@@ -142,6 +142,7 @@ class KavitaSource(private val context: Context, override val connectionProfile:
     koharia.connection.ConnectionRemoteAnnotationsAdapter,
     koharia.connection.ConnectionRemoteBookmarksAdapter,
     koharia.connection.ConnectionDownloadAuthorizationAdapter,
+    koharia.connection.ConnectionOrganizationAdapter,
     AutoCloseable {
     override val id = connectionProfile.id
     override val name = connectionProfile.name
@@ -530,6 +531,25 @@ class KavitaSource(private val context: Context, override val connectionProfile:
     override fun seriesSettingsAvailable() = flowOf(true)
     override fun createBrowseScreen(scope: LibraryContentScope, listingQuery: String?, showNavigationUp: Boolean) =
         KavitaLibraryScreen(id, listingQuery, showNavigationUp, contentScope = scope)
+
+    override val organizationPages = koharia.connection.ConnectionOrganizationPage.entries.toSet()
+
+    override val organizationNamespace: String get() = "$id-${preferences.accountKey}"
+
+    override fun organizationScreen(page: koharia.connection.ConnectionOrganizationPage) =
+        koharia.kavita.ui.KavitaOrganizationRootScreen(id, page, showNavigationUp = false)
+
+    override fun organizationDirectory() = koharia.kavita.KavitaOrganizationDirectory(this)
+
+    @androidx.compose.runtime.Composable
+    override fun OrganizationContent(
+        page: koharia.connection.ConnectionOrganizationPage,
+        entryId: String?,
+        pageTabs: @androidx.compose.runtime.Composable () -> Unit,
+        onRefresh: () -> Unit,
+    ) {
+        organizationScreen(page).copy(entryId = entryId).Content(pageTabs, onRefresh)
+    }
     override fun setupPreferenceScreen(screen: PreferenceScreen) = Unit
     override fun downloadDirectoryName() = "Kavita_${id}_${preferences.accountKey}"
     override fun downloadDirectoryNames() = listOf(downloadDirectoryName())

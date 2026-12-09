@@ -52,14 +52,15 @@ class ConnectionOrganizationCapabilityTest {
             if (ConnectionReflowProgressAdapter::class.java.isAssignableFrom(source)) {
                 assertTrue(ConnectionReflowProgressSessionAdapter::class.java.isAssignableFrom(source), provider)
             }
-            val supportsKomgaOrganization = provider == "KomgaConnectionProvider"
+            val supportsOrganization = provider in setOf("KomgaConnectionProvider", "KavitaConnectionProvider")
             assertEquals(
-                supportsKomgaOrganization,
+                supportsOrganization,
                 ConnectionOrganizationAdapter::class.java.isAssignableFrom(source),
                 provider,
             )
+            val supportsKomgaOrganizationActions = provider == "KomgaConnectionProvider"
             assertEquals(
-                supportsKomgaOrganization,
+                supportsKomgaOrganizationActions,
                 ConnectionOrganizationActionsAdapter::class.java.isAssignableFrom(source),
                 provider,
             )

@@ -237,6 +237,17 @@ data class KavitaList(
     val name: String = "",
     val summary: String = "",
     val ownerUserName: String = "",
+    val itemCount: Int = 0,
+)
+
+@Serializable
+data class KavitaCollection(
+    val id: Long,
+    val title: String = "",
+    val summary: String = "",
+    val owner: String = "",
+    val itemCount: Int = 0,
+    val promoted: Boolean = false,
 )
 
 @Serializable

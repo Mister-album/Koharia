@@ -153,6 +153,13 @@ class KavitaCatalog(
     suspend fun lists(refresh: Boolean = false): List<KavitaList> = cached("resource/ReadingList", refresh) {
         api.allReadingLists()
     }
+    suspend fun collections(refresh: Boolean = false): List<KavitaCollection> = cached("resource/Collection", refresh) {
+        api.get("Collection")
+    }
+    suspend fun readingListItems(id: Long, refresh: Boolean = false): List<KavitaListItem> =
+        cached("resource/ReadingList/items?readingListId=$id", refresh) {
+            api.get<List<KavitaListItem>>("ReadingList/items?readingListId=$id").sortedBy { it.order }
+        }
     suspend fun annotationPage(page: Int, filter: JsonElement, refresh: Boolean = false): KavitaAnnotationPage =
         cached("annotation-browser/" + filter.toString().encodeUtf8().sha256().hex() + "/$page", refresh) {
             api.annotationPage(page, filter)
