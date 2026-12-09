@@ -200,7 +200,7 @@ class KavitaExploreScreen(
                             headlineContent = { Text(stringResource(label)) },
                             modifier = Modifier.clickable {
                                 when (path) {
-                                    "stats" -> navigator.push(KavitaPersonalScreen(sourceId, path))
+                                    "stats" -> navigator.push(KavitaStatisticsScreen(sourceId))
                                     "annotations" -> navigator.push(KavitaAnnotationBrowserScreen(sourceId))
                                     "continue" -> shelf(
                                         listOf(KavitaFilterStatement(20, 1, "0"), KavitaFilterStatement(20, 3, "100")),

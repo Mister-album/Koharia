@@ -109,6 +109,15 @@ object HomeScreen : Screen() {
         val showCollections by libraryPreferences.showCollections.collectPreferenceAsState()
         val showReadLists by libraryPreferences.showReadLists.collectPreferenceAsState()
         val mergeOrganizations by libraryPreferences.mergeOrganizationPages.collectPreferenceAsState()
+        val showStatistics by libraryPreferences.showStatistics.collectPreferenceAsState()
+        val statisticsActive =
+            remember(activeConnectionId, registeredSources, showStatistics) {
+                showStatistics &&
+                    (
+                        Injekt.get<SourceManager>().get(activeConnectionId)
+                            is koharia.connection.ConnectionStatisticsAdapter
+                        )
+            }
         val organizationNavigation = koharia.connection.ConnectionOrganizationNavigation.create(
             organizationPages,
             showCollections,
@@ -123,6 +132,7 @@ object HomeScreen : Screen() {
                 add(BooksTab)
                 if (suwayomiActive) add(SuwayomiBrowseTab)
                 addAll(organizationTabs)
+                if (statisticsActive) add(koharia.connection.ui.StatisticsTab)
                 add(HistoryTab)
                 add(MoreTab)
             }
@@ -131,6 +141,7 @@ object HomeScreen : Screen() {
                 add(LibraryTab)
                 if (suwayomiActive) add(SuwayomiBrowseTab)
                 addAll(organizationTabs)
+                if (statisticsActive) add(koharia.connection.ui.StatisticsTab)
                 add(HistoryTab)
                 add(MoreTab)
             }
@@ -205,7 +216,7 @@ object HomeScreen : Screen() {
                 activity?.finish()
             }
 
-            LaunchedEffect(classificationEnabled, suwayomiActive, organizationNavigation) {
+            LaunchedEffect(classificationEnabled, suwayomiActive, organizationNavigation, statisticsActive) {
                 tabNavigator.current =
                     when {
                         tabNavigator.current !in tabs -> {
@@ -223,7 +234,7 @@ object HomeScreen : Screen() {
                     }
             }
 
-            LaunchedEffect(classificationEnabled, suwayomiActive) {
+            LaunchedEffect(classificationEnabled, suwayomiActive, statisticsActive) {
                 launch {
                     librarySearchEvent.receiveAsFlow().collectLatest {
                         goToLibraryTab()

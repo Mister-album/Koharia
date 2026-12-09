@@ -111,6 +111,19 @@ object SettingsLibraryScreen : SearchableSettings {
                 libraryPreferences,
                 (activeSource as? koharia.connection.ConnectionOrganizationAdapter)?.organizationPages.orEmpty(),
             ),
+            if (activeSource is koharia.connection.ConnectionStatisticsAdapter) {
+                Preference.PreferenceGroup(
+                    title = stringResource(MR.strings.kavita_statistics),
+                    preferenceItems = persistentListOf(
+                        Preference.PreferenceItem.SwitchPreference(
+                            preference = libraryPreferences.showStatistics,
+                            title = stringResource(MR.strings.pref_show_statistics),
+                        ),
+                    ),
+                )
+            } else {
+                null
+            },
             getEntryOpeningGroup(entrySettings, activeProvider?.displayName.orEmpty()),
             if (showSeriesSettings) getChapterSettingsGroup(libraryPreferences) else null,
             getGlobalUpdateGroup(),

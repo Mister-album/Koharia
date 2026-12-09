@@ -123,6 +123,7 @@ class KavitaSource(private val context: Context, override val connectionProfile:
     koharia.connection.ConnectionShelfLocalStateAdapter,
     koharia.connection.ConnectionChapterTitleAdapter,
     ConnectionDownloadStorageAdapter,
+    koharia.connection.ConnectionStatisticsAdapter,
     ConnectionReaderRoutingAdapter,
     koharia.connection.ConnectionPageProgressSessionAdapter,
     ConnectionMangaProgressAdapter,
@@ -550,6 +551,8 @@ class KavitaSource(private val context: Context, override val connectionProfile:
     ) {
         organizationScreen(page).copy(entryId = entryId).Content(pageTabs, onRefresh)
     }
+    override fun statisticsScreen() = koharia.kavita.ui.KavitaStatisticsScreen(id, showNavigationUp = false)
+
     override fun setupPreferenceScreen(screen: PreferenceScreen) = Unit
     override fun downloadDirectoryName() = "Kavita_${id}_${preferences.accountKey}"
     override fun downloadDirectoryNames() = listOf(downloadDirectoryName())

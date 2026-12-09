@@ -16,6 +16,8 @@ class LibraryPreferences(
 
     val showReadLists: Preference<Boolean> = preferenceStore.getBoolean("show_read_lists", true)
 
+    val showStatistics: Preference<Boolean> = preferenceStore.getBoolean("show_statistics", true)
+
     val mergeOrganizationPages: Preference<Boolean> = preferenceStore.getBoolean("merge_organization_pages", false)
 
     fun defaultChapterFlags(): Long =
