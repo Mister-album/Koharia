@@ -261,7 +261,11 @@ data class KavitaListItem(
     val seriesFormat: Int = 2,
     val title: String = "",
     val seriesName: String = "",
-)
+    val pagesRead: Int = 0,
+    val pagesTotal: Int = 0,
+) {
+    val isCompleted: Boolean get() = pagesTotal > 0 && pagesRead >= pagesTotal
+}
 
 @Serializable
 data class KavitaAnnotation(

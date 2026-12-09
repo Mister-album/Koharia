@@ -6,6 +6,10 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import java.net.URLEncoder
 import java.time.LocalDate
 import java.time.ZoneId
@@ -68,6 +72,9 @@ data class KavitaTimeByHour(val stats: List<KavitaIntCount> = emptyList())
 data class KavitaStringBreakdown(val data: List<KavitaStringCount> = emptyList())
 
 @Serializable
+data class KavitaSpreadBucket(val label: String = "", val count: Long = 0)
+
+@Serializable
 data class KavitaFavoriteAuthor(
     val authorId: Long = 0,
     val authorName: String? = null,
@@ -100,9 +107,17 @@ object KavitaStatistics {
         year: Int? = null,
         zone: String = ZoneId.systemDefault().id,
         range: Boolean = true,
+        libraryIds: List<Long> = emptyList(),
+        booksOnly: Boolean? = null,
     ): String = buildList {
         add("userId=$userId")
-        add("TimeZoneId=${URLEncoder.encode(zone, "UTF-8")}")
+        if (zone.isNotBlank()) {
+            add("timeZoneId=${URLEncoder.encode(zone, "UTF-8")}")
+        }
+        libraryIds.forEach { add("libraries=$it") }
+        if (booksOnly != null) {
+            add("booksOnly=$booksOnly")
+        }
         if (year != null) {
             if (range) {
                 add("StartDate=$year-01-01T00:00:00")
@@ -149,6 +164,35 @@ object KavitaStatistics {
         is JsonObject -> listOf(json.decodeFromJsonElement(KavitaFavoriteAuthor.serializer(), element))
         else -> emptyList()
     }.filter { !it.authorName.isNullOrBlank() }
+
+    @Suppress("UNUSED_PARAMETER")
+    fun parseSpread(json: Json, element: JsonElement): List<KavitaSpreadBucket> {
+        val array = when (element) {
+            is JsonArray -> element
+            is JsonObject ->
+                (element["buckets"] as? JsonArray)
+                    ?: (element["data"] as? JsonArray)
+                    ?: (element["stats"] as? JsonArray)
+                    ?: return emptyList()
+            else -> return emptyList()
+        }
+        return array.mapNotNull { entry ->
+            val obj = entry as? JsonObject ?: return@mapNotNull null
+            val start = obj["rangeStart"]?.jsonPrimitive?.intOrNull
+            val end = obj["rangeEnd"]?.jsonPrimitive?.intOrNull
+            val label = if (start != null) {
+                if (end != null) "$start-$end" else "$start+"
+            } else {
+                obj["value"]?.jsonPrimitive?.contentOrNull
+                    ?: obj["label"]?.jsonPrimitive?.contentOrNull
+                    ?: obj["name"]?.jsonPrimitive?.contentOrNull
+                    ?: ""
+            }
+            if (label.isBlank()) return@mapNotNull null
+            val count = obj["count"]?.jsonPrimitive?.longOrNull ?: 0L
+            KavitaSpreadBucket(label = label, count = count)
+        }
+    }
 
     /** Maps seconds read to a 0..4 intensity bucket relative to the busiest day. */
     fun level(seconds: Long, max: Long): Int = when {

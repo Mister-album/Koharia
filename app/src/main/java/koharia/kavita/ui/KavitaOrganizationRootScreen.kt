@@ -2,14 +2,19 @@ package koharia.kavita.ui
 
 import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -54,8 +59,10 @@ import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import koharia.connection.ConnectionOrganizationPage
 import koharia.connection.ConnectionPreferences
 import koharia.connection.LocalOrganizationScreenOwner
+import koharia.connection.readingQueueResumeIndex
 import koharia.connection.ui.ConnectionLibraryToolbar
 import koharia.connection.ui.LibraryConnectionProfilesScreen
+import koharia.kavita.KavitaCbl
 import koharia.kavita.KavitaCollection
 import koharia.kavita.KavitaFilter
 import koharia.kavita.KavitaFilterStatement
@@ -74,6 +81,7 @@ import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.model.MangaCover
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.components.Badge
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
@@ -209,6 +217,27 @@ data class KavitaOrganizationRootScreen(
         )
         val title = entryTitle?.takeIf { it.isNotBlank() } ?: defaultTitle
 
+        val export = rememberLauncherForActivityResult(
+            ActivityResultContracts.CreateDocument("application/xml"),
+        ) { uri ->
+            if (uri != null && remoteId != null) {
+                busy = true
+                scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) {
+                            val bytes = KavitaCbl(session.catalog, session::checkActive).export(remoteId)
+                            requireNotNull(context.contentResolver.openOutputStream(uri)).use { it.write(bytes) }
+                        }
+                    } catch (failure: Exception) {
+                        if (failure is CancellationException) throw failure
+                        snackbar.showSnackbar(context.kavitaError(failure))
+                    } finally {
+                        busy = false
+                    }
+                }
+            }
+        }
+
         val actions = buildList {
             if (remoteId != null && page == ConnectionOrganizationPage.READ_LISTS) {
                 add(
@@ -295,6 +324,13 @@ data class KavitaOrganizationRootScreen(
                                 "${it.order + 1}. $name"
                             },
                             badge = { (it.order + 1).toString() },
+                            badgeEnd = { item ->
+                                if (item.pagesTotal > 0) {
+                                    if (item.isCompleted) "1/1" else "0/1"
+                                } else {
+                                    null
+                                }
+                            },
                             cover = { item ->
                                 MangaCover(
                                     mangaId = item.chapterId.takeIf { it > 0 } ?: item.seriesId,
@@ -311,6 +347,47 @@ data class KavitaOrganizationRootScreen(
                             mode = displayMode,
                             columns = gridColumns,
                             padding = padding,
+                            header = {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    TextButton(
+                                        enabled = !busy && listItems.isNotEmpty(),
+                                        onClick = {
+                                            val index = readingQueueResumeIndex(
+                                                listItems.map { it.isCompleted },
+                                                -1,
+                                            ) ?: return@TextButton
+                                            busy = true
+                                            scope.launch {
+                                                try {
+                                                    launchKavitaReadingListItem(
+                                                        context,
+                                                        source,
+                                                        remoteId,
+                                                        listItems[index],
+                                                        listItems,
+                                                    )
+                                                } catch (failure: Exception) {
+                                                    if (failure is CancellationException) throw failure
+                                                    snackbar.showSnackbar(context.kavitaError(failure))
+                                                } finally {
+                                                    busy = false
+                                                }
+                                            }
+                                        },
+                                    ) {
+                                        Text(stringResource(MR.strings.action_resume))
+                                    }
+                                    TextButton(
+                                        enabled = !busy && listItems.isNotEmpty(),
+                                        onClick = { export.launch("$title.cbl") },
+                                    ) {
+                                        Text(stringResource(MR.strings.kavita_cbl_export))
+                                    }
+                                }
+                            },
                             onClick = { item ->
                                 if (busy) return@OrganizationGridOrList
                                 busy = true
@@ -573,16 +650,24 @@ private fun <T> OrganizationGridOrList(
     padding: PaddingValues,
     onClick: (T) -> Unit,
     onLongClick: (T) -> Unit = {},
+    header: (@Composable () -> Unit)? = null,
+    badgeEnd: (T) -> String? = { null },
 ) {
     if (mode == LibraryDisplayMode.List) {
         LazyColumn(contentPadding = padding) {
+            if (header != null) {
+                item { header() }
+            }
             items(items, key = key) { item ->
                 MangaListItem(
                     coverData = cover(item),
                     title = label(item),
                     onClick = { onClick(item) },
                     onLongClick = { onLongClick(item) },
-                    badge = { badge(item)?.let { Text(it) } },
+                    badge = {
+                        badge(item)?.let { Badge(text = it) }
+                        badgeEnd(item)?.let { Badge(text = it) }
+                    },
                 )
             }
         }
@@ -598,15 +683,23 @@ private fun <T> OrganizationGridOrList(
             horizontalArrangement = Arrangement.spacedBy(CommonMangaItemDefaults.GridHorizontalSpacer),
             verticalArrangement = Arrangement.spacedBy(CommonMangaItemDefaults.GridVerticalSpacer),
         ) {
+            if (header != null) {
+                item(span = { GridItemSpan(maxLineSpan) }) { header() }
+            }
             items(items, key = key) { item ->
                 val badgeText = badge(item)
+                val badgeEndText = badgeEnd(item)
+                val coverBadgeEnd: (@Composable RowScope.() -> Unit)? = badgeEndText?.let { text ->
+                    { Badge(text = text) }
+                }
                 if (mode == LibraryDisplayMode.ComfortableGrid) {
                     MangaComfortableGridItem(
                         coverData = cover(item),
                         title = label(item),
                         onClick = { onClick(item) },
                         onLongClick = { onLongClick(item) },
-                        coverBadgeStart = { badgeText?.let { Text(it) } },
+                        coverBadgeStart = { badgeText?.let { Badge(text = it) } },
+                        coverBadgeEnd = coverBadgeEnd,
                     )
                 } else {
                     MangaCompactGridItem(
@@ -614,7 +707,8 @@ private fun <T> OrganizationGridOrList(
                         onClick = { onClick(item) },
                         onLongClick = { onLongClick(item) },
                         title = label(item).takeUnless { mode == LibraryDisplayMode.CoverOnlyGrid },
-                        coverBadgeStart = { badgeText?.let { Text(it) } },
+                        coverBadgeStart = { badgeText?.let { Badge(text = it) } },
+                        coverBadgeEnd = coverBadgeEnd,
                     )
                 }
             }

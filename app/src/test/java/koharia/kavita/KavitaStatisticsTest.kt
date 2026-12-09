@@ -80,11 +80,31 @@ class KavitaStatisticsTest {
     }
 
     @Test fun queriesAreReadOnlyGetParametersWithEncodedZone() {
-        val query = KavitaStatistics.query(7, 2026, "Europe/Istanbul")
+        val query = KavitaStatistics.query(7, 2026, "Europe/Istanbul", libraryIds = listOf(2L, 1L))
         assertTrue(query.contains("userId=7"))
-        assertTrue(query.contains("TimeZoneId=Europe%2FIstanbul"))
+        assertTrue(query.contains("timeZoneId=Europe%2FIstanbul"))
+        assertTrue(query.contains("libraries=2&libraries=1"))
         assertTrue(query.contains("StartDate=2026-01-01"))
         assertTrue(KavitaStatistics.query(7, 2026, "UTC", range = false).endsWith("year=2026"))
+        val allTime = KavitaStatistics.query(7, null, "UTC", libraryIds = listOf(2L, 1L))
+        assertEquals("userId=7&timeZoneId=UTC&libraries=2&libraries=1", allTime)
+        val booksPace = KavitaStatistics.query(7, 2026, "UTC", range = false, booksOnly = true)
+        assertTrue(booksPace.contains("booksOnly=true"))
+    }
+
+    @Test fun parseSpreadHandlesObjectAndArrayBuckets() {
+        val objSpread = KavitaStatistics.parseSpread(
+            json,
+            json.parseToJsonElement(
+                """{"buckets":[{"rangeStart":0,"rangeEnd":50,"count":12},{"rangeStart":50,"rangeEnd":null,"count":3}]}""",
+            ),
+        )
+        assertEquals(listOf(KavitaSpreadBucket("0-50", 12), KavitaSpreadBucket("50+", 3)), objSpread)
+        val arraySpread = KavitaStatistics.parseSpread(
+            json,
+            json.parseToJsonElement("""[{"label":"100-200","count":5}]"""),
+        )
+        assertEquals(listOf(KavitaSpreadBucket("100-200", 5)), arraySpread)
     }
 
     @Test fun heatLevelsAreBounded() {

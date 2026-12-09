@@ -10,11 +10,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.Card
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -45,9 +47,11 @@ import koharia.kavita.KavitaActivityDay
 import koharia.kavita.KavitaFavoriteAuthor
 import koharia.kavita.KavitaHistoryItem
 import koharia.kavita.KavitaIntCount
+import koharia.kavita.KavitaLibrary
 import koharia.kavita.KavitaMonthCount
 import koharia.kavita.KavitaProfileStats
 import koharia.kavita.KavitaReadingPace
+import koharia.kavita.KavitaSpreadBucket
 import koharia.kavita.KavitaStatSection
 import koharia.kavita.KavitaStatistics
 import koharia.kavita.KavitaStringBreakdown
@@ -78,31 +82,53 @@ import java.util.Locale
 private class StatsState {
     var profile by mutableStateOf<KavitaStatSection<KavitaProfileStats>>(KavitaStatSection.Loading)
     var read by mutableStateOf<KavitaStatSection<KavitaUserReadStats>>(KavitaStatSection.Loading)
+    var paceBooks by mutableStateOf<KavitaStatSection<KavitaReadingPace>>(KavitaStatSection.Loading)
     var pace by mutableStateOf<KavitaStatSection<KavitaReadingPace>>(KavitaStatSection.Loading)
     var activity by mutableStateOf<KavitaStatSection<Map<LocalDate, KavitaActivityDay>>>(KavitaStatSection.Loading)
     var hours by mutableStateOf<KavitaStatSection<KavitaTimeByHour>>(KavitaStatSection.Loading)
     var weekdays by mutableStateOf<KavitaStatSection<List<KavitaIntCount>>>(KavitaStatSection.Loading)
     var months by mutableStateOf<KavitaStatSection<List<KavitaMonthCount>>>(KavitaStatSection.Loading)
     var genres by mutableStateOf<KavitaStatSection<KavitaStringBreakdown>>(KavitaStatSection.Loading)
+    var tags by mutableStateOf<KavitaStatSection<KavitaStringBreakdown>>(KavitaStatSection.Loading)
+    var pageSpread by mutableStateOf<KavitaStatSection<List<KavitaSpreadBucket>>>(KavitaStatSection.Loading)
+    var wordSpread by mutableStateOf<KavitaStatSection<List<KavitaSpreadBucket>>>(KavitaStatSection.Loading)
     var authors by mutableStateOf<KavitaStatSection<List<KavitaFavoriteAuthor>>>(KavitaStatSection.Loading)
     var history by mutableStateOf<KavitaStatSection<List<KavitaHistoryItem>>>(KavitaStatSection.Loading)
 
     fun reset() {
         profile = KavitaStatSection.Loading
         read = KavitaStatSection.Loading
+        paceBooks = KavitaStatSection.Loading
         pace = KavitaStatSection.Loading
         activity = KavitaStatSection.Loading
         hours = KavitaStatSection.Loading
         weekdays = KavitaStatSection.Loading
         months = KavitaStatSection.Loading
         genres = KavitaStatSection.Loading
+        tags = KavitaStatSection.Loading
+        pageSpread = KavitaStatSection.Loading
+        wordSpread = KavitaStatSection.Loading
         authors = KavitaStatSection.Loading
         history = KavitaStatSection.Loading
     }
 
     val loading: Boolean
-        get() = listOf(profile, read, pace, activity, hours, weekdays, months, genres, authors, history)
-            .any { it is KavitaStatSection.Loading }
+        get() = listOf(
+            profile,
+            read,
+            paceBooks,
+            pace,
+            activity,
+            hours,
+            weekdays,
+            months,
+            genres,
+            tags,
+            pageSpread,
+            wordSpread,
+            authors,
+            history,
+        ).any { it is KavitaStatSection.Loading }
 }
 
 class KavitaStatisticsScreen(
@@ -119,29 +145,47 @@ class KavitaStatisticsScreen(
         val navigator = LocalNavigator.currentOrThrow
         val scope = rememberCoroutineScope()
         val currentYear = remember { LocalDate.now().year }
-        var year by remember { mutableIntStateOf(currentYear) }
+        var year by remember { mutableStateOf<Int?>(null) }
+        var libraries by remember { mutableStateOf<List<KavitaLibrary>>(emptyList()) }
+        var selectedLibraryIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
         var reload by remember { mutableIntStateOf(0) }
         val state = remember { StatsState() }
 
-        LaunchedEffect(source, year, reload) {
+        LaunchedEffect(source, year, reload, selectedLibraryIds) {
             state.reset()
             val session = source.session()
             val json = session.api.json
             val userId = withContext(Dispatchers.IO) { runCatching { session.api.getAccount().id }.getOrDefault(0L) }
+            val libs = withContext(Dispatchers.IO) {
+                runCatching { session.catalog.libraries() }.getOrDefault(emptyList())
+            }
+            libraries = libs
+            val activeLibraryIds = if (selectedLibraryIds.isEmpty()) {
+                libs.map { it.id }
+            } else {
+                selectedLibraryIds.toList()
+            }
             val refresh = reload > 0
 
-            suspend fun fetch(path: String) = session.catalog.resource(path, refresh)
+            suspend fun fetch(path: String) = try {
+                session.catalog.resource(path, refresh)
+            } catch (failure: Exception) {
+                if (failure is kotlinx.coroutines.CancellationException) throw failure
+                android.util.Log.w("KavitaStats", "fetch $path failed: ${failure.message}")
+                throw failure
+            }
             coroutineScope {
                 launch {
+                    val q = KavitaStatistics.query(userId, year, libraryIds = activeLibraryIds)
                     state.profile = KavitaStatistics.section {
                         json.decodeFromJsonElement(
                             KavitaProfileStats.serializer(),
-                            fetch("Stats/user-stats?" + KavitaStatistics.query(userId, year)),
+                            fetch("Stats/user-stats?$q"),
                         )
                     }
                 }
-                launch {
-                    state.read = KavitaStatistics.section {
+                val readDeferred = async {
+                    KavitaStatistics.section {
                         json.decodeFromJsonElement(
                             KavitaUserReadStats.serializer(),
                             fetch("Stats/user-read?userId=$userId"),
@@ -149,26 +193,62 @@ class KavitaStatisticsScreen(
                     }
                 }
                 launch {
-                    state.pace = KavitaStatistics.section {
-                        json.decodeFromJsonElement(
-                            KavitaReadingPace.serializer(),
-                            fetch("Stats/reading-pace?" + KavitaStatistics.query(userId, year, range = false)),
+                    val readSection = readDeferred.await()
+                    state.read = readSection
+                    val queryYear = year
+                        ?: (readSection as? KavitaStatSection.Ready)?.value?.lastActiveUtc?.take(4)?.toIntOrNull()
+                        ?: currentYear
+                    launch {
+                        val q = KavitaStatistics.query(
+                            userId,
+                            queryYear,
+                            range = false,
+                            libraryIds = activeLibraryIds,
+                            booksOnly = true,
                         )
+                        state.paceBooks = KavitaStatistics.section {
+                            json.decodeFromJsonElement(
+                                KavitaReadingPace.serializer(),
+                                fetch("Stats/reading-pace?$q"),
+                            )
+                        }
+                    }
+                    launch {
+                        val q = KavitaStatistics.query(
+                            userId,
+                            queryYear,
+                            range = false,
+                            libraryIds = activeLibraryIds,
+                            booksOnly = false,
+                        )
+                        state.pace = KavitaStatistics.section {
+                            json.decodeFromJsonElement(
+                                KavitaReadingPace.serializer(),
+                                fetch("Stats/reading-pace?$q"),
+                            )
+                        }
+                    }
+                    launch {
+                        val q = KavitaStatistics.query(
+                            userId,
+                            queryYear,
+                            range = false,
+                            libraryIds = activeLibraryIds,
+                        )
+                        state.activity = KavitaStatistics.section {
+                            KavitaStatistics.parseActivity(
+                                json,
+                                fetch("Stats/reading-activity?$q"),
+                            )
+                        }
                     }
                 }
                 launch {
-                    state.activity = KavitaStatistics.section {
-                        KavitaStatistics.parseActivity(
-                            json,
-                            fetch("Stats/reading-activity?" + KavitaStatistics.query(userId, year, range = false)),
-                        )
-                    }
-                }
-                launch {
+                    val q = KavitaStatistics.query(userId, year, libraryIds = activeLibraryIds)
                     state.hours = KavitaStatistics.section {
                         json.decodeFromJsonElement(
                             KavitaTimeByHour.serializer(),
-                            fetch("Stats/avg-time-by-hour?" + KavitaStatistics.query(userId, year)),
+                            fetch("Stats/avg-time-by-hour?$q"),
                         )
                     }
                 }
@@ -181,37 +261,59 @@ class KavitaStatisticsScreen(
                     }
                 }
                 launch {
+                    val q = KavitaStatistics.query(userId, year, libraryIds = activeLibraryIds)
                     state.months = KavitaStatistics.section {
                         json.decodeFromJsonElement(
                             ListSerializer(KavitaMonthCount.serializer()),
-                            fetch("Stats/reads-by-month?" + KavitaStatistics.query(userId, year)),
+                            fetch("Stats/reads-by-month?$q"),
                         )
                     }
                 }
                 launch {
+                    val q = KavitaStatistics.query(userId, year, libraryIds = activeLibraryIds)
                     state.genres = KavitaStatistics.section {
                         json.decodeFromJsonElement(
                             KavitaStringBreakdown.serializer(),
-                            fetch("Stats/genre-breakdown?" + KavitaStatistics.query(userId, year)),
+                            fetch("Stats/genre-breakdown?$q"),
                         )
                     }
                 }
                 launch {
+                    val q = KavitaStatistics.query(userId, year, libraryIds = activeLibraryIds)
+                    state.tags = KavitaStatistics.section {
+                        json.decodeFromJsonElement(
+                            KavitaStringBreakdown.serializer(),
+                            fetch("Stats/tag-breakdown?$q"),
+                        )
+                    }
+                }
+                launch {
+                    val q = KavitaStatistics.query(userId, year, libraryIds = activeLibraryIds)
+                    state.pageSpread = KavitaStatistics.section {
+                        KavitaStatistics.parseSpread(json, fetch("Stats/page-spread?$q"))
+                    }
+                }
+                launch {
+                    val q = KavitaStatistics.query(userId, year, libraryIds = activeLibraryIds)
+                    state.wordSpread = KavitaStatistics.section {
+                        KavitaStatistics.parseSpread(json, fetch("Stats/word-spread?$q"))
+                    }
+                }
+                launch {
+                    val q = KavitaStatistics.query(userId, year, libraryIds = activeLibraryIds)
                     state.authors = KavitaStatistics.section {
                         KavitaStatistics.parseAuthors(
                             json,
-                            fetch("Stats/favorite-authors?" + KavitaStatistics.query(userId, year)),
+                            fetch("Stats/favorite-authors?$q"),
                         )
                     }
                 }
                 launch {
+                    val q = KavitaStatistics.query(userId, year, libraryIds = activeLibraryIds)
                     state.history = KavitaStatistics.section {
                         json.decodeFromJsonElement(
                             ListSerializer(KavitaHistoryItem.serializer()),
-                            fetch(
-                                "Stats/reading-history?" + KavitaStatistics.query(userId, year) +
-                                    "&PageNumber=1&PageSize=20",
-                            ),
+                            fetch("Stats/reading-history?$q&PageNumber=1&PageSize=20"),
                         )
                     }
                 }
@@ -235,27 +337,85 @@ class KavitaStatisticsScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (state.loading) item { EInkLinearProgressIndicator(Modifier.fillMaxWidth()) }
+                val displayYear = year
+                    ?: (state.read as? KavitaStatSection.Ready)?.value?.lastActiveUtc?.take(4)?.toIntOrNull()
+                    ?: currentYear
                 item {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        IconButton(onClick = { year-- }) { Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, null) }
+                        IconButton(onClick = { year = (year ?: currentYear) - 1 }) {
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, null)
+                        }
                         Text(
-                            stringResource(MR.strings.kavita_stats_year) + " $year",
+                            if (year == null) {
+                                stringResource(MR.strings.all)
+                            } else {
+                                stringResource(MR.strings.kavita_stats_year) + " $year"
+                            },
                             style = MaterialTheme.typography.titleMedium,
                             modifier = Modifier.weight(1f),
                         )
-                        IconButton(enabled = year < currentYear, onClick = { year++ }) {
+                        if (year != null) {
+                            TextButton(onClick = { year = null }) {
+                                Text(stringResource(MR.strings.all))
+                            }
+                        }
+                        IconButton(enabled = year != null && year!! < currentYear, onClick = { year = year!! + 1 }) {
                             Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+                        }
+                    }
+                }
+                if (libraries.isNotEmpty()) {
+                    item {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            item {
+                                FilterChip(
+                                    selected = selectedLibraryIds.isEmpty(),
+                                    onClick = { selectedLibraryIds = emptySet() },
+                                    label = { Text(stringResource(MR.strings.all)) },
+                                )
+                            }
+                            items(libraries, key = { it.id }) { lib ->
+                                val selected = lib.id in selectedLibraryIds
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = {
+                                        selectedLibraryIds = if (selected) {
+                                            selectedLibraryIds - lib.id
+                                        } else {
+                                            selectedLibraryIds + lib.id
+                                        }
+                                    },
+                                    label = { Text(lib.name) },
+                                )
+                            }
                         }
                     }
                 }
                 item { SummaryCard(state) }
                 item {
-                    StatCard(MR.strings.kavita_stats_activity, state.activity) { Heatmap(year, it) }
+                    StatCard(MR.strings.kavita_stats_activity, state.activity) { Heatmap(displayYear, it) }
                 }
+                item { StatCard(MR.strings.kavita_stats_by_month, state.months) { MonthChart(year, displayYear, it) } }
                 item { StatCard(MR.strings.kavita_stats_by_hour, state.hours) { HourChart(it.stats) } }
                 item { StatCard(MR.strings.kavita_stats_by_weekday, state.weekdays) { WeekdayChart(it) } }
-                item { StatCard(MR.strings.kavita_stats_by_month, state.months) { MonthChart(year, it) } }
+                item {
+                    StatCard(MR.strings.kavita_stats_pace_books, state.paceBooks) { pace ->
+                        SummaryLine(MR.strings.kavita_stats_hours, pace.hoursRead)
+                        SummaryLine(MR.strings.kavita_stats_words, pace.wordsRead)
+                        SummaryLine(MR.strings.kavita_stats_books, pace.booksRead)
+                    }
+                }
+                item {
+                    StatCard(MR.strings.kavita_stats_pace_comics, state.pace) { pace ->
+                        SummaryLine(MR.strings.kavita_stats_hours, pace.hoursRead)
+                        SummaryLine(MR.strings.kavita_stats_pages, pace.pagesRead)
+                        SummaryLine(MR.strings.kavita_stats_comics, pace.comicsRead)
+                    }
+                }
                 item { StatCard(MR.strings.kavita_stats_genres, state.genres) { GenreBars(it.data) } }
+                item { StatCard(MR.strings.kavita_stats_tags, state.tags) { GenreBars(it.data) } }
+                item { StatCard(MR.strings.kavita_stats_page_spread, state.pageSpread) { SpreadChart(it) } }
+                item { StatCard(MR.strings.kavita_stats_word_spread, state.wordSpread) { SpreadChart(it) } }
                 item { StatCard(MR.strings.kavita_stats_top_authors, state.authors) { AuthorList(it) } }
                 item {
                     StatCard(MR.strings.kavita_stats_sessions, state.history) { rows ->
@@ -344,10 +504,15 @@ private fun SummaryCard(state: StatsState) {
                 KavitaStatSection.Loading -> Unit
             }
             (state.read as? KavitaStatSection.Ready)?.value?.let {
-                Text(
-                    stringResource(MR.strings.kavita_stats_avg_week) + ": " +
-                        "%.1f".format(it.avgHoursPerWeekSpentReading),
-                    style = MaterialTheme.typography.bodyMedium,
+                SummaryLine(MR.strings.kavita_stats_total_pages, it.totalPagesRead)
+                SummaryLine(MR.strings.kavita_stats_total_words, it.totalWordsRead)
+                SummaryLine(MR.strings.kavita_stats_time_spent, formatDuration(it.timeSpentReading * 60))
+                it.lastActiveUtc?.take(10)?.takeIf { date -> date.isNotBlank() }?.let { date ->
+                    SummaryLine(MR.strings.kavita_stats_last_active, date)
+                }
+                SummaryLine(
+                    MR.strings.kavita_stats_avg_week,
+                    "%.1f".format(it.avgHoursPerWeekSpentReading),
                 )
             }
         }
@@ -356,9 +521,14 @@ private fun SummaryCard(state: StatsState) {
 
 @Composable
 private fun SummaryLine(label: dev.icerock.moko.resources.StringResource, value: Long) {
+    SummaryLine(label, value.toString())
+}
+
+@Composable
+private fun SummaryLine(label: dev.icerock.moko.resources.StringResource, value: String) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
         Text(stringResource(label), style = MaterialTheme.typography.bodyMedium)
-        Text(value.toString(), style = MaterialTheme.typography.bodyMedium)
+        Text(value, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -430,8 +600,9 @@ private fun WeekdayChart(stats: List<KavitaIntCount>) {
 }
 
 @Composable
-private fun MonthChart(year: Int, stats: List<KavitaMonthCount>) {
-    val byMonth = stats.filter { it.value.year == year }.associate { it.value.month to it.count.toFloat() }
+private fun MonthChart(year: Int?, fallbackYear: Int, stats: List<KavitaMonthCount>) {
+    val targetYear = year ?: stats.maxOfOrNull { it.value.year } ?: fallbackYear
+    val byMonth = stats.filter { it.value.year == targetYear }.associate { it.value.month to it.count.toFloat() }
     val locale = Locale.getDefault()
     BarChart(
         values = (1..12).map { byMonth[it] ?: 0f },
@@ -441,16 +612,23 @@ private fun MonthChart(year: Int, stats: List<KavitaMonthCount>) {
 
 @Composable
 private fun GenreBars(rows: List<KavitaStringCount>) {
-    val top = rows.filter { !it.value.isNullOrBlank() }.sortedByDescending { it.count }.take(8)
+    val nonBlank = rows.filter { !it.value.isNullOrBlank() }
+    val top = nonBlank.sortedByDescending { it.count }.take(8)
     if (top.isEmpty()) {
         Text(stringResource(MR.strings.kavita_stats_no_data))
         return
     }
+    val total = nonBlank.sumOf { it.count }.coerceAtLeast(1)
     val max = top.first().count.coerceAtLeast(1)
     val ink = MaterialTheme.colorScheme.onSurface
     top.forEach { row ->
+        val pct = row.count * 100.0 / total
         Column {
-            Text("${row.value} · ${row.count}", style = MaterialTheme.typography.bodySmall, maxLines = 1)
+            Text(
+                "${row.value} · ${row.count} (${"%.1f".format(pct)}%)",
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+            )
             Canvas(Modifier.fillMaxWidth().height(8.dp)) {
                 drawRect(ink.copy(alpha = 0.1f), size = size)
                 drawRect(ink.copy(alpha = 0.7f), size = Size(size.width * row.count / max, size.height))
@@ -458,6 +636,18 @@ private fun GenreBars(rows: List<KavitaStringCount>) {
             Spacer(Modifier.height(2.dp))
         }
     }
+}
+
+@Composable
+private fun SpreadChart(buckets: List<KavitaSpreadBucket>) {
+    if (buckets.isEmpty()) {
+        Text(stringResource(MR.strings.kavita_stats_no_data))
+        return
+    }
+    BarChart(
+        values = buckets.map { it.count.toFloat() },
+        labels = buckets.map { it.label },
+    )
 }
 
 @Composable

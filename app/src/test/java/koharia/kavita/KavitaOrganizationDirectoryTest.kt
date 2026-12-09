@@ -4,9 +4,12 @@ import com.sun.net.httpserver.HttpServer
 import koharia.connection.ConnectionOrganizationEntry
 import koharia.connection.ConnectionOrganizationPage
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import java.net.InetSocketAddress
 
@@ -82,5 +85,25 @@ class KavitaOrganizationDirectoryTest {
         val second = KavitaOrganizationDirectory(1L, "1-acc-b", { catalog }, {})
 
         assertNotEquals(first.namespace, second.namespace)
+    }
+
+    @Test
+    fun `list item decodes page progress and computes completion`() {
+        val json = Json { ignoreUnknownKeys = true }
+        val completed = json.decodeFromString<KavitaListItem>(
+            """{"id":1,"order":0,"chapterId":10,"seriesId":2,"pagesRead":24,"pagesTotal":24}""",
+        )
+        val inProgress = json.decodeFromString<KavitaListItem>(
+            """{"id":2,"order":1,"chapterId":11,"seriesId":2,"pagesRead":5,"pagesTotal":24}""",
+        )
+        val unknownTotal = json.decodeFromString<KavitaListItem>(
+            """{"id":3,"order":2,"chapterId":12,"seriesId":2,"pagesRead":5,"pagesTotal":0}""",
+        )
+
+        assertEquals(24, completed.pagesRead)
+        assertEquals(24, completed.pagesTotal)
+        assertTrue(completed.isCompleted)
+        assertFalse(inProgress.isCompleted)
+        assertFalse(unknownTotal.isCompleted)
     }
 }
