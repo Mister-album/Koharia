@@ -63,6 +63,7 @@ import koharia.connection.readingQueueResumeIndex
 import koharia.connection.ui.ConnectionLibraryToolbar
 import koharia.connection.ui.LibraryConnectionProfilesScreen
 import koharia.kavita.KavitaCbl
+import koharia.kavita.KavitaChapterTitle
 import koharia.kavita.KavitaCollection
 import koharia.kavita.KavitaFilter
 import koharia.kavita.KavitaFilterStatement
@@ -309,7 +310,8 @@ data class KavitaOrganizationRootScreen(
                     val visibleItems = listItems.filter { item ->
                         query.isEmpty() ||
                             item.seriesName.contains(query, ignoreCase = true) ||
-                            item.title.contains(query, ignoreCase = true)
+                            item.title.contains(query, ignoreCase = true) ||
+                            KavitaChapterTitle.formatListItem(item).contains(query, ignoreCase = true)
                     }
                     if (visibleItems.isEmpty()) {
                         EmptyScreen(stringResource(MR.strings.no_results_found), Modifier.padding(padding))
@@ -318,7 +320,10 @@ data class KavitaOrganizationRootScreen(
                             items = visibleItems,
                             key = { "${it.id}-${it.chapterId}-${it.order}" },
                             label = {
-                                val name = listOf(it.seriesName, it.title).filter { s ->
+                                val name = listOf(
+                                    it.seriesName,
+                                    KavitaChapterTitle.formatListItem(it),
+                                ).filter { s ->
                                     s.isNotBlank()
                                 }.joinToString(" — ")
                                 "${it.order + 1}. $name"

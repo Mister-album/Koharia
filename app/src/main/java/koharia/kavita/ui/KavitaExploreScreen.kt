@@ -29,6 +29,7 @@ import eu.kanade.presentation.library.components.ManualDownloadIndicator
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import koharia.connection.rememberConnectionShelfEntries
+import koharia.kavita.KavitaChapterTitle
 import koharia.kavita.KavitaFilter
 import koharia.kavita.KavitaFilterStatement
 import koharia.kavita.KavitaListItem
@@ -228,8 +229,16 @@ class KavitaExploreScreen(
                         } else {
                             null
                         }
+                        val displayTitle = if (member != null) {
+                            listOf(member.seriesName, KavitaChapterTitle.formatListItem(member))
+                                .filter { it.isNotBlank() }
+                                .joinToString(" — ")
+                                .ifBlank { title }
+                        } else {
+                            title
+                        }
                         ListItem(
-                            headlineContent = { Text(title) },
+                            headlineContent = { Text(displayTitle) },
                             supportingContent = row.text("summary").takeIf {
                                 it.isNotBlank()
                             }?.let { { Text(it, maxLines = 3) } },

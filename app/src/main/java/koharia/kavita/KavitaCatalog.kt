@@ -64,9 +64,8 @@ class KavitaCatalog(
     }
     suspend fun scrobbleStatuses(refresh: Boolean = false): List<KavitaScrobbleStatus> =
         cached("scrobbling/status", refresh) { api.get("Scrobbling/scrobble-settings") }
-    suspend fun requireLibrary(id: Long) {
-        if (libraries().none { it.id == id }) throw KavitaException(KavitaException.Reason.PERMISSION)
-    }
+    suspend fun requireLibrary(id: Long): KavitaLibrary =
+        libraries().firstOrNull { it.id == id } ?: throw KavitaException(KavitaException.Reason.PERMISSION)
     suspend fun series(
         id: Long,
         refresh: Boolean = false,

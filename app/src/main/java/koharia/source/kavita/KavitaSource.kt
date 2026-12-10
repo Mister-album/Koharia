@@ -640,7 +640,7 @@ class KavitaSource(private val context: Context, override val connectionProfile:
     override suspend fun getChapterList(manga: SManga, forceNetwork: Boolean): List<SChapter> {
         val session = session()
         val series = session.catalog.series(session.identity.seriesId(manga.url), forceNetwork)
-        session.catalog.requireLibrary(series.libraryId)
+        val library = session.catalog.requireLibrary(series.libraryId)
         val volumes = session.catalog.volumes(series.id, forceNetwork)
         val ordered = volumes.sortedBy { it.minNumber }.flatMap { volume ->
             volume.chapters.sortedWith(compareBy({ it.sortOrder }, { it.minNumber }, { it.id })).map { volume to it }
@@ -652,16 +652,7 @@ class KavitaSource(private val context: Context, override val connectionProfile:
             val ref = KavitaChapterRef(series.libraryId, series.id, volume.id, chapter.id, format)
             SChapter.create().apply {
                 url = session.identity.chapter(ref)
-                name = chapter.titleName.ifBlank { chapter.title }.ifBlank {
-                    listOf(
-                        volume.name,
-                        chapter.range.ifBlank {
-                            chapter.number
-                        },
-                    ).filter { it.isNotBlank() }.joinToString(" · ")
-                }.ifBlank {
-                    chapter.files.firstOrNull()?.filePath?.substringAfterLast('/').orEmpty()
-                }.ifBlank { chapter.id.toString() }
+                name = koharia.kavita.KavitaChapterTitle.formatChapter(chapter, library.type, volume.name)
                 // The index is only a legacy UI sort key. Remote identity and chapter ranges remain structured.
                 chapter_number = (index + 1).toFloat()
                 date_upload =

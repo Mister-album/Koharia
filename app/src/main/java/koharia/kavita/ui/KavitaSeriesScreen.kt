@@ -17,6 +17,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -32,6 +33,7 @@ import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import koharia.connection.ConnectionRegistry
 import koharia.connection.rememberConnectionShelfEntries
 import koharia.kavita.KavitaChapter
+import koharia.kavita.KavitaChapterTitle
 import koharia.kavita.KavitaSeries
 import koharia.kavita.longValue
 import koharia.kavita.textValue
@@ -82,6 +84,7 @@ class KavitaSeriesScreen(private val sourceId: Long, private val seriesId: Long)
             leadingItems = 2,
         ) { listState.layoutInfo.visibleItemsInfo.map { it.index } }
         var chapters by remember { mutableStateOf<List<KavitaChapter>>(emptyList()) }
+        var libraryType by remember { mutableIntStateOf(0) }
         var selectedList by remember { mutableStateOf(0L) }
         var rating by remember { mutableStateOf(0f) }
         var text by remember { mutableStateOf("") }
@@ -103,7 +106,10 @@ class KavitaSeriesScreen(private val sourceId: Long, private val seriesId: Long)
             }
         }
         suspend fun load(refresh: Boolean) {
-            series = session.catalog.resource("Series/$seriesId", refresh).jsonObject
+            val loadedSeries = session.catalog.resource("Series/$seriesId", refresh).jsonObject
+            series = loadedSeries
+            val seriesLibraryId = loadedSeries.longValue("libraryId")
+            libraryType = session.catalog.libraries(refresh).firstOrNull { it.id == seriesLibraryId }?.type ?: 0
             want = session.catalog.resource("want-to-read?seriesId=$seriesId", refresh)
                 .jsonPrimitive.booleanOrNull == true
         }
@@ -321,7 +327,7 @@ class KavitaSeriesScreen(private val sourceId: Long, private val seriesId: Long)
                         items(chapters, key = { it.id }) { chapter ->
                             ListItem(
                                 headlineContent = {
-                                    Text(chapter.titleName.ifBlank { chapter.title }.ifBlank { chapter.range })
+                                    Text(KavitaChapterTitle.formatChapter(chapter, libraryType))
                                 },
                                 modifier = Modifier.clickable(!busy) {
                                     run {

@@ -251,6 +251,13 @@ data class KavitaCollection(
 )
 
 @Serializable
+data class KavitaListItemChapter(
+    val id: Long = 0,
+    val range: String = "",
+    val titleName: String = "",
+)
+
+@Serializable
 data class KavitaListItem(
     val id: Long = 0,
     val order: Int = 0,
@@ -261,6 +268,8 @@ data class KavitaListItem(
     val seriesFormat: Int = 2,
     val title: String = "",
     val seriesName: String = "",
+    val chapterTitleName: String = "",
+    val chapter: KavitaListItemChapter? = null,
     val pagesRead: Int = 0,
     val pagesTotal: Int = 0,
 ) {
