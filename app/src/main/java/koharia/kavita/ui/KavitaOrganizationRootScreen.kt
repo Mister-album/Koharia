@@ -6,10 +6,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -51,9 +51,14 @@ import eu.kanade.core.util.ifSourcesLoaded
 import eu.kanade.presentation.browse.BrowseSourceContent
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.library.components.CommonMangaItemDefaults
+import eu.kanade.presentation.library.components.LibraryCornerBadgeStart
+import eu.kanade.presentation.library.components.LibraryReadProgressCorner
 import eu.kanade.presentation.library.components.MangaComfortableGridItem
 import eu.kanade.presentation.library.components.MangaCompactGridItem
 import eu.kanade.presentation.library.components.MangaListItem
+import eu.kanade.presentation.library.components.MangaReadProgress
+import eu.kanade.presentation.library.components.MangaReadProgressDisplay
+import eu.kanade.presentation.library.components.displayText
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import koharia.connection.ConnectionOrganizationPage
@@ -120,6 +125,7 @@ data class KavitaOrganizationRootScreen(
         val snackbar = remember { SnackbarHostState() }
         val libraryPreferences = remember { Injekt.get<LibraryPreferences>() }
         val displayMode by libraryPreferences.displayMode.collectAsState()
+        val showLibraryReadProgress by libraryPreferences.showLibraryReadProgress.collectAsState()
         val orientation = LocalConfiguration.current.orientation
         val columnPreference = if (orientation == Configuration.ORIENTATION_LANDSCAPE) {
             libraryPreferences.landscapeColumns
@@ -329,9 +335,13 @@ data class KavitaOrganizationRootScreen(
                                 "${it.order + 1}. $name"
                             },
                             badge = { (it.order + 1).toString() },
-                            badgeEnd = { item ->
-                                if (item.pagesTotal > 0) {
-                                    if (item.isCompleted) "1/1" else "0/1"
+                            readProgress = { item ->
+                                if (showLibraryReadProgress && item.pagesTotal > 0) {
+                                    MangaReadProgress(
+                                        readCount = (item.pagesRead.toLong() * 100 / item.pagesTotal).coerceIn(0, 100),
+                                        totalChapterCount = 100,
+                                        display = MangaReadProgressDisplay.PERCENTAGE,
+                                    )
                                 } else {
                                     null
                                 }
@@ -656,7 +666,7 @@ private fun <T> OrganizationGridOrList(
     onClick: (T) -> Unit,
     onLongClick: (T) -> Unit = {},
     header: (@Composable () -> Unit)? = null,
-    badgeEnd: (T) -> String? = { null },
+    readProgress: (T) -> MangaReadProgress? = { null },
 ) {
     if (mode == LibraryDisplayMode.List) {
         LazyColumn(contentPadding = padding) {
@@ -664,6 +674,7 @@ private fun <T> OrganizationGridOrList(
                 item { header() }
             }
             items(items, key = key) { item ->
+                val progressText = readProgress(item)?.displayText()
                 MangaListItem(
                     coverData = cover(item),
                     title = label(item),
@@ -671,7 +682,7 @@ private fun <T> OrganizationGridOrList(
                     onLongClick = { onLongClick(item) },
                     badge = {
                         badge(item)?.let { Badge(text = it) }
-                        badgeEnd(item)?.let { Badge(text = it) }
+                        progressText?.let { Badge(text = it) }
                     },
                 )
             }
@@ -693,18 +704,36 @@ private fun <T> OrganizationGridOrList(
             }
             items(items, key = key) { item ->
                 val badgeText = badge(item)
-                val badgeEndText = badgeEnd(item)
-                val coverBadgeEnd: (@Composable RowScope.() -> Unit)? = badgeEndText?.let { text ->
-                    { Badge(text = text) }
-                }
+                val progress = readProgress(item)
+                val progressText = progress?.displayText()
+                val coverOverlay: (@Composable BoxScope.() -> Unit)? =
+                    if (badgeText != null || (progress != null && progressText != null)) {
+                        {
+                            if (badgeText != null) {
+                                LibraryCornerBadgeStart(
+                                    text = badgeText,
+                                    modifier = Modifier.align(Alignment.TopStart),
+                                )
+                            }
+                            if (progress != null && progressText != null) {
+                                LibraryReadProgressCorner(
+                                    readCount = progress.readCount,
+                                    totalChapterCount = progress.totalChapterCount,
+                                    text = progressText,
+                                    modifier = Modifier.align(Alignment.TopEnd),
+                                )
+                            }
+                        }
+                    } else {
+                        null
+                    }
                 if (mode == LibraryDisplayMode.ComfortableGrid) {
                     MangaComfortableGridItem(
                         coverData = cover(item),
                         title = label(item),
                         onClick = { onClick(item) },
                         onLongClick = { onLongClick(item) },
-                        coverBadgeStart = { badgeText?.let { Badge(text = it) } },
-                        coverBadgeEnd = coverBadgeEnd,
+                        coverOverlay = coverOverlay,
                     )
                 } else {
                     MangaCompactGridItem(
@@ -712,8 +741,7 @@ private fun <T> OrganizationGridOrList(
                         onClick = { onClick(item) },
                         onLongClick = { onLongClick(item) },
                         title = label(item).takeUnless { mode == LibraryDisplayMode.CoverOnlyGrid },
-                        coverBadgeStart = { badgeText?.let { Badge(text = it) } },
-                        coverBadgeEnd = coverBadgeEnd,
+                        coverOverlay = coverOverlay,
                     )
                 }
             }

@@ -113,4 +113,12 @@ class KavitaStatisticsTest {
         assertEquals(4, KavitaStatistics.level(100, 100))
         assertEquals(0, KavitaStatistics.level(10, 0))
     }
+
+    @Test fun yearFilterStepsSymmetricallyWithoutSkippingCurrentYear() {
+        assertEquals(2026, KavitaStatistics.previousYearFilter(null, 2026))
+        assertEquals(2025, KavitaStatistics.previousYearFilter(2026, 2026))
+        assertEquals(2026, KavitaStatistics.nextYearFilter(2025, 2026))
+        assertEquals(null, KavitaStatistics.nextYearFilter(2026, 2026))
+        assertEquals(null, KavitaStatistics.nextYearFilter(null, 2026))
+    }
 }

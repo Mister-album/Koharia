@@ -3,13 +3,19 @@ package koharia.kavita.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
@@ -31,6 +37,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -39,9 +46,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.navigator.LocalNavigator
+import cafe.adriel.voyager.navigator.Navigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.util.Screen
+import eu.kanade.presentation.util.isTabletUi
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import koharia.kavita.KavitaActivityDay
 import koharia.kavita.KavitaFavoriteAuthor
@@ -59,6 +68,7 @@ import koharia.kavita.KavitaStringCount
 import koharia.kavita.KavitaTimeByHour
 import koharia.kavita.KavitaUserReadStats
 import koharia.source.kavita.KavitaSource
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -68,6 +78,7 @@ import kotlinx.serialization.builtins.ListSerializer
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.EInkLinearProgressIndicator
+import tachiyomi.presentation.core.components.TwoPanelBox
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
@@ -331,127 +342,336 @@ class KavitaStatisticsScreen(
                 },
             )
         }) { padding ->
-            LazyColumn(
-                modifier = Modifier.padding(padding),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                if (state.loading) item { EInkLinearProgressIndicator(Modifier.fillMaxWidth()) }
-                val displayYear = year
-                    ?: (state.read as? KavitaStatSection.Ready)?.value?.lastActiveUtc?.take(4)?.toIntOrNull()
-                    ?: currentYear
-                item {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        IconButton(onClick = { year = (year ?: currentYear) - 1 }) {
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, null)
-                        }
-                        Text(
-                            if (year == null) {
-                                stringResource(MR.strings.all)
-                            } else {
-                                stringResource(MR.strings.kavita_stats_year) + " $year"
-                            },
-                            style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (year != null) {
-                            TextButton(onClick = { year = null }) {
-                                Text(stringResource(MR.strings.all))
-                            }
-                        }
-                        IconButton(enabled = year != null && year!! < currentYear, onClick = { year = year!! + 1 }) {
-                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
-                        }
-                    }
+            val isTablet = isTabletUi()
+            val displayYear = year
+                ?: (state.read as? KavitaStatSection.Ready)?.value?.lastActiveUtc?.take(4)?.toIntOrNull()
+                ?: currentYear
+            Column(Modifier.fillMaxSize().padding(padding)) {
+                if (state.loading) {
+                    EInkLinearProgressIndicator(Modifier.fillMaxWidth())
                 }
-                if (libraries.isNotEmpty()) {
-                    item {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            item {
-                                FilterChip(
-                                    selected = selectedLibraryIds.isEmpty(),
-                                    onClick = { selectedLibraryIds = emptySet() },
-                                    label = { Text(stringResource(MR.strings.all)) },
-                                )
-                            }
-                            items(libraries, key = { it.id }) { lib ->
-                                val selected = lib.id in selectedLibraryIds
-                                FilterChip(
-                                    selected = selected,
-                                    onClick = {
-                                        selectedLibraryIds = if (selected) {
-                                            selectedLibraryIds - lib.id
-                                        } else {
-                                            selectedLibraryIds + lib.id
-                                        }
-                                    },
-                                    label = { Text(lib.name) },
-                                )
-                            }
-                        }
-                    }
-                }
-                item { SummaryCard(state) }
-                item {
-                    StatCard(MR.strings.kavita_stats_activity, state.activity) { Heatmap(displayYear, it) }
-                }
-                item { StatCard(MR.strings.kavita_stats_by_month, state.months) { MonthChart(year, displayYear, it) } }
-                item { StatCard(MR.strings.kavita_stats_by_hour, state.hours) { HourChart(it.stats) } }
-                item { StatCard(MR.strings.kavita_stats_by_weekday, state.weekdays) { WeekdayChart(it) } }
-                item {
-                    StatCard(MR.strings.kavita_stats_pace_books, state.paceBooks) { pace ->
-                        SummaryLine(MR.strings.kavita_stats_hours, pace.hoursRead)
-                        SummaryLine(MR.strings.kavita_stats_words, pace.wordsRead)
-                        SummaryLine(MR.strings.kavita_stats_books, pace.booksRead)
-                    }
-                }
-                item {
-                    StatCard(MR.strings.kavita_stats_pace_comics, state.pace) { pace ->
-                        SummaryLine(MR.strings.kavita_stats_hours, pace.hoursRead)
-                        SummaryLine(MR.strings.kavita_stats_pages, pace.pagesRead)
-                        SummaryLine(MR.strings.kavita_stats_comics, pace.comicsRead)
-                    }
-                }
-                item { StatCard(MR.strings.kavita_stats_genres, state.genres) { GenreBars(it.data) } }
-                item { StatCard(MR.strings.kavita_stats_tags, state.tags) { GenreBars(it.data) } }
-                item { StatCard(MR.strings.kavita_stats_page_spread, state.pageSpread) { SpreadChart(it) } }
-                item { StatCard(MR.strings.kavita_stats_word_spread, state.wordSpread) { SpreadChart(it) } }
-                item { StatCard(MR.strings.kavita_stats_top_authors, state.authors) { AuthorList(it) } }
-                item {
-                    StatCard(MR.strings.kavita_stats_sessions, state.history) { rows ->
-                        if (rows.isEmpty()) {
-                            Text(stringResource(MR.strings.kavita_stats_no_data))
-                        }
-                    }
-                }
-                val sessions = (state.history as? KavitaStatSection.Ready)?.value.orEmpty()
-                items(sessions, key = { "${it.sessionId}-${it.startTimeUtc}-${it.seriesId}" }) { row ->
-                    ListItem(
-                        headlineContent = {
-                            Text(row.seriesName.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        },
-                        supportingContent = {
-                            Text(
-                                row.startTimeUtc.take(10) + " · " + formatDuration(row.durationSeconds) + " · " +
-                                    row.pagesRead,
-                            )
-                        },
-                        modifier = Modifier.clickable(enabled = row.seriesId > 0) {
-                            scope.launch {
-                                runCatching {
-                                    val manga = withContext(Dispatchers.IO) {
-                                        val session = source.session()
-                                        session.checkActive()
-                                        source.materialize(source.toManga(session.catalog.series(row.seriesId)))
+                Box(Modifier.weight(1f).fillMaxWidth()) {
+                    if (isTablet) {
+                        TwoPanelBox(
+                            modifier = Modifier.fillMaxSize(),
+                            startContent = {
+                                LazyColumn(
+                                    modifier = Modifier.fillMaxHeight(),
+                                    contentPadding = PaddingValues(
+                                        start = 12.dp,
+                                        top = 12.dp,
+                                        end = 6.dp,
+                                        bottom = 12.dp,
+                                    ),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                                ) {
+                                    item {
+                                        YearFilterRow(year = year, currentYear = currentYear) { year = it }
                                     }
-                                    navigator.push(MangaScreen(manga.id, true, sourceId, manga.url))
+                                    if (libraries.isNotEmpty()) {
+                                        item {
+                                            LibraryFilterRow(
+                                                libraries = libraries,
+                                                selectedLibraryIds = selectedLibraryIds,
+                                            ) { selectedLibraryIds = it }
+                                        }
+                                    }
+                                    item { SummaryCard(state) }
+                                    item { PaceBooksCard(state) }
+                                    item { PaceComicsCard(state) }
+                                    item {
+                                        StatCard(MR.strings.kavita_stats_top_authors, state.authors) {
+                                            AuthorList(it)
+                                        }
+                                    }
+                                }
+                            },
+                            endContent = {
+                                BoxWithConstraints(Modifier.fillMaxSize()) {
+                                    val pairCharts = maxWidth >= 560.dp
+                                    LazyColumn(
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentPadding = PaddingValues(
+                                            start = 6.dp,
+                                            top = 12.dp,
+                                            end = 12.dp,
+                                            bottom = 12.dp,
+                                        ),
+                                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
+                                        item {
+                                            StatCard(MR.strings.kavita_stats_activity, state.activity) {
+                                                Heatmap(displayYear, it)
+                                            }
+                                        }
+                                        pairedStatItems(
+                                            paired = pairCharts,
+                                            first = {
+                                                StatCard(MR.strings.kavita_stats_by_month, state.months) {
+                                                    MonthChart(year, displayYear, it)
+                                                }
+                                            },
+                                            second = {
+                                                StatCard(MR.strings.kavita_stats_by_weekday, state.weekdays) {
+                                                    WeekdayChart(it)
+                                                }
+                                            },
+                                        )
+                                        item {
+                                            StatCard(MR.strings.kavita_stats_by_hour, state.hours) {
+                                                HourChart(it.stats)
+                                            }
+                                        }
+                                        pairedStatItems(
+                                            paired = pairCharts,
+                                            first = {
+                                                StatCard(MR.strings.kavita_stats_genres, state.genres) {
+                                                    GenreBars(it.data)
+                                                }
+                                            },
+                                            second = {
+                                                StatCard(MR.strings.kavita_stats_tags, state.tags) {
+                                                    GenreBars(it.data)
+                                                }
+                                            },
+                                        )
+                                        pairedStatItems(
+                                            paired = pairCharts,
+                                            first = {
+                                                StatCard(MR.strings.kavita_stats_page_spread, state.pageSpread) {
+                                                    SpreadChart(it)
+                                                }
+                                            },
+                                            second = {
+                                                StatCard(MR.strings.kavita_stats_word_spread, state.wordSpread) {
+                                                    SpreadChart(it)
+                                                }
+                                            },
+                                        )
+                                        sessionItems(state, source, sourceId, scope, navigator)
+                                    }
+                                }
+                            },
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            item {
+                                YearFilterRow(year = year, currentYear = currentYear) { year = it }
+                            }
+                            if (libraries.isNotEmpty()) {
+                                item {
+                                    LibraryFilterRow(
+                                        libraries = libraries,
+                                        selectedLibraryIds = selectedLibraryIds,
+                                    ) { selectedLibraryIds = it }
                                 }
                             }
-                        },
-                    )
+                            item { SummaryCard(state) }
+                            item {
+                                StatCard(MR.strings.kavita_stats_activity, state.activity) {
+                                    Heatmap(displayYear, it)
+                                }
+                            }
+                            item {
+                                StatCard(MR.strings.kavita_stats_by_month, state.months) {
+                                    MonthChart(year, displayYear, it)
+                                }
+                            }
+                            item {
+                                StatCard(MR.strings.kavita_stats_by_hour, state.hours) {
+                                    HourChart(it.stats)
+                                }
+                            }
+                            item {
+                                StatCard(MR.strings.kavita_stats_by_weekday, state.weekdays) {
+                                    WeekdayChart(it)
+                                }
+                            }
+                            item { PaceBooksCard(state) }
+                            item { PaceComicsCard(state) }
+                            item {
+                                StatCard(MR.strings.kavita_stats_genres, state.genres) {
+                                    GenreBars(it.data)
+                                }
+                            }
+                            item {
+                                StatCard(MR.strings.kavita_stats_tags, state.tags) {
+                                    GenreBars(it.data)
+                                }
+                            }
+                            item {
+                                StatCard(MR.strings.kavita_stats_page_spread, state.pageSpread) {
+                                    SpreadChart(it)
+                                }
+                            }
+                            item {
+                                StatCard(MR.strings.kavita_stats_word_spread, state.wordSpread) {
+                                    SpreadChart(it)
+                                }
+                            }
+                            item {
+                                StatCard(MR.strings.kavita_stats_top_authors, state.authors) {
+                                    AuthorList(it)
+                                }
+                            }
+                            sessionItems(state, source, sourceId, scope, navigator)
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun YearFilterRow(
+    year: Int?,
+    currentYear: Int,
+    onYearChange: (Int?) -> Unit,
+) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = { onYearChange(KavitaStatistics.previousYearFilter(year, currentYear)) }) {
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, null)
+        }
+        Text(
+            if (year == null) {
+                stringResource(MR.strings.all)
+            } else {
+                stringResource(MR.strings.kavita_stats_year) + " $year"
+            },
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.weight(1f),
+        )
+        if (year != null) {
+            TextButton(onClick = { onYearChange(null) }) {
+                Text(stringResource(MR.strings.all))
+            }
+        }
+        IconButton(
+            enabled = year != null,
+            onClick = { onYearChange(KavitaStatistics.nextYearFilter(year, currentYear)) },
+        ) {
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null)
+        }
+    }
+}
+
+@Composable
+private fun LibraryFilterRow(
+    libraries: List<KavitaLibrary>,
+    selectedLibraryIds: Set<Long>,
+    onSelectionChange: (Set<Long>) -> Unit,
+) {
+    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        item {
+            FilterChip(
+                selected = selectedLibraryIds.isEmpty(),
+                onClick = { onSelectionChange(emptySet()) },
+                label = { Text(stringResource(MR.strings.all)) },
+            )
+        }
+        items(libraries, key = { it.id }) { lib ->
+            val selected = lib.id in selectedLibraryIds
+            FilterChip(
+                selected = selected,
+                onClick = {
+                    onSelectionChange(
+                        if (selected) {
+                            selectedLibraryIds - lib.id
+                        } else {
+                            selectedLibraryIds + lib.id
+                        },
+                    )
+                },
+                label = { Text(lib.name) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun PaceBooksCard(state: StatsState) {
+    StatCard(MR.strings.kavita_stats_pace_books, state.paceBooks) { pace ->
+        SummaryLine(MR.strings.kavita_stats_hours, pace.hoursRead)
+        SummaryLine(MR.strings.kavita_stats_words, pace.wordsRead)
+        SummaryLine(MR.strings.kavita_stats_books, pace.booksRead)
+    }
+}
+
+@Composable
+private fun PaceComicsCard(state: StatsState) {
+    StatCard(MR.strings.kavita_stats_pace_comics, state.pace) { pace ->
+        SummaryLine(MR.strings.kavita_stats_hours, pace.hoursRead)
+        SummaryLine(MR.strings.kavita_stats_pages, pace.pagesRead)
+        SummaryLine(MR.strings.kavita_stats_comics, pace.comicsRead)
+    }
+}
+
+private fun LazyListScope.pairedStatItems(
+    paired: Boolean,
+    first: @Composable () -> Unit,
+    second: @Composable () -> Unit,
+) {
+    if (paired) {
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Box(Modifier.weight(1f)) { first() }
+                Box(Modifier.weight(1f)) { second() }
+            }
+        }
+    } else {
+        item { first() }
+        item { second() }
+    }
+}
+
+private fun LazyListScope.sessionItems(
+    state: StatsState,
+    source: KavitaSource,
+    sourceId: Long,
+    scope: CoroutineScope,
+    navigator: Navigator,
+) {
+    item {
+        StatCard(MR.strings.kavita_stats_sessions, state.history) { rows ->
+            if (rows.isEmpty()) {
+                Text(stringResource(MR.strings.kavita_stats_no_data))
+            }
+        }
+    }
+    val sessions = (state.history as? KavitaStatSection.Ready)?.value.orEmpty()
+    items(sessions, key = { "${it.sessionId}-${it.startTimeUtc}-${it.seriesId}" }) { row ->
+        ListItem(
+            headlineContent = {
+                Text(row.seriesName.orEmpty(), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            },
+            supportingContent = {
+                Text(
+                    row.startTimeUtc.take(10) + " · " + formatDuration(row.durationSeconds) + " · " +
+                        row.pagesRead,
+                )
+            },
+            modifier = Modifier.clickable(enabled = row.seriesId > 0) {
+                scope.launch {
+                    runCatching {
+                        val manga = withContext(Dispatchers.IO) {
+                            val session = source.session()
+                            session.checkActive()
+                            source.materialize(source.toManga(session.catalog.series(row.seriesId)))
+                        }
+                        navigator.push(MangaScreen(manga.id, true, sourceId, manga.url))
+                    }
+                }
+            },
+        )
     }
 }
 

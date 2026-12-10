@@ -198,6 +198,45 @@ internal fun LibraryReadProgressCorner(
 }
 
 @Composable
+internal fun LibraryCornerBadgeStart(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    if (text.isBlank()) return
+
+    val cornerColor = MaterialTheme.colorScheme.primaryContainer
+    val textColor = MaterialTheme.colorScheme.primary
+    Box(modifier = modifier.size(LibraryReadProgressCornerSize)) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawPath(
+                path = Path().apply {
+                    moveTo(0f, 0f)
+                    lineTo(size.width, 0f)
+                    lineTo(0f, size.height)
+                    close()
+                },
+                color = cornerColor,
+            )
+        }
+        Text(
+            text = text,
+            color = textColor,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 8.sp,
+                lineHeight = 8.sp,
+            ),
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .offset(x = 2.dp, y = 5.dp)
+                .rotate(-45f),
+        )
+    }
+}
+
+@Composable
 internal fun LanguageBadge(
     isLocal: Boolean,
     sourceLanguage: String,

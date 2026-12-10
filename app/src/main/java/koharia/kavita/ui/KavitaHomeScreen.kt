@@ -38,7 +38,11 @@ import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.presentation.components.AppBar
+import eu.kanade.presentation.library.components.LibraryReadProgressCorner
 import eu.kanade.presentation.library.components.MangaCompactGridItem
+import eu.kanade.presentation.library.components.MangaReadProgress
+import eu.kanade.presentation.library.components.MangaReadProgressDisplay
+import eu.kanade.presentation.library.components.displayText
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import koharia.kavita.KavitaFilter
@@ -61,16 +65,17 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.model.MangaCover
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
-import tachiyomi.presentation.core.components.Badge
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
 import tachiyomi.presentation.core.screens.LoadingScreen
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import tachiyomi.presentation.core.util.collectAsState as collectPrefAsState
 
 internal fun kavitaBuiltinDashboardFilter(name: String): KavitaFilter? = when (name) {
     "on-deck" -> KavitaFilter(
@@ -107,6 +112,9 @@ class KavitaHomeScreen(private val sourceId: Long) : Screen() {
         val scope = rememberCoroutineScope()
         val dashboardRevision by source.dashboardRevision.collectAsState()
         val visibleLibrariesRevision by source.visibleLibrariesRevision.collectAsState()
+        val showReadProgress by remember {
+            Injekt.get<LibraryPreferences>().showLibraryReadProgress
+        }.collectPrefAsState()
         var shelves by remember { mutableStateOf<List<KavitaHomeShelf>>(emptyList()) }
         var loaded by remember { mutableStateOf(false) }
         var loading by remember { mutableStateOf(false) }
@@ -246,13 +254,17 @@ class KavitaHomeScreen(private val sourceId: Long) : Screen() {
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
                                     items(shelf.series, key = { "${shelf.id}-${it.id}" }) { series ->
-                                        val progressPct = if (series.pages > 0) {
-                                            ((series.pagesRead.toDouble() / series.pages) * 100.0)
-                                                .toInt()
-                                                .coerceIn(0, 100)
+                                        val readProgress = if (showReadProgress && series.pages > 0) {
+                                            MangaReadProgress(
+                                                readCount = (series.pagesRead.toLong() * 100 / series.pages)
+                                                    .coerceIn(0, 100),
+                                                totalChapterCount = 100,
+                                                display = MangaReadProgressDisplay.PERCENTAGE,
+                                            )
                                         } else {
                                             null
                                         }
+                                        val readProgressText = readProgress?.displayText()
                                         Box(Modifier.width(132.dp)) {
                                             MangaCompactGridItem(
                                                 coverData = MangaCover(
@@ -263,8 +275,17 @@ class KavitaHomeScreen(private val sourceId: Long) : Screen() {
                                                     lastModified = 0L,
                                                 ),
                                                 title = series.localizedName.ifBlank { series.name },
-                                                coverBadgeEnd = progressPct?.let { pct ->
-                                                    { Badge(text = "$pct%") }
+                                                coverOverlay = if (readProgress != null && readProgressText != null) {
+                                                    {
+                                                        LibraryReadProgressCorner(
+                                                            readCount = readProgress.readCount,
+                                                            totalChapterCount = readProgress.totalChapterCount,
+                                                            text = readProgressText,
+                                                            modifier = Modifier.align(Alignment.TopEnd),
+                                                        )
+                                                    }
+                                                } else {
+                                                    null
                                                 },
                                                 onClick = {
                                                     if (opening) return@MangaCompactGridItem

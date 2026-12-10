@@ -200,6 +200,19 @@ object KavitaStatistics {
         else -> ((seconds * 4 + max - 1) / max).toInt().coerceIn(1, 4)
     }
 
+    /** Steps backward along the year filter: All -> currentYear -> (year - 1). */
+    fun previousYearFilter(year: Int?, currentYear: Int): Int = when (year) {
+        null -> currentYear
+        else -> year - 1
+    }
+
+    /** Steps forward along the year filter: (year < currentYear) -> (year + 1), currentYear -> All (null). */
+    fun nextYearFilter(year: Int?, currentYear: Int): Int? = when {
+        year == null -> null
+        year < currentYear -> year + 1
+        else -> null
+    }
+
     suspend fun <T> section(load: suspend () -> T): KavitaStatSection<T> = try {
         KavitaStatSection.Ready(load())
     } catch (failure: CancellationException) {
