@@ -145,6 +145,7 @@ class KavitaDashboardScreen(private val sourceId: Long) : Screen() {
                                     onCheckedChange = { checked ->
                                         run {
                                             session.organization.updateDashboard(id, visible = checked)
+                                            source.notifyDashboardChanged()
                                             load()
                                         }
                                     },
@@ -179,6 +180,7 @@ class KavitaDashboardScreen(private val sourceId: Long) : Screen() {
                                     TextButton(enabled = !busy && index + delta in rows.indices, onClick = {
                                         run {
                                             session.organization.updateDashboard(id, delta = delta)
+                                            source.notifyDashboardChanged()
                                             load()
                                         }
                                     }) { Text(stringResource(label)) }
@@ -206,6 +208,7 @@ class KavitaDashboardScreen(private val sourceId: Long) : Screen() {
                         removing = null
                         run {
                             session.organization.updateDashboard(id, remove = true)
+                            source.notifyDashboardChanged()
                             load()
                         }
                     }) { Text(stringResource(MR.strings.action_remove)) }
@@ -220,7 +223,7 @@ class KavitaDashboardScreen(private val sourceId: Long) : Screen() {
 }
 
 @Composable
-private fun dashboardTitle(row: JsonObject): String {
+internal fun dashboardTitle(row: JsonObject): String {
     val name = row.textValue("name")
     if (row.longValue("smartFilterId") > 0) return name
     val title = when (name) {

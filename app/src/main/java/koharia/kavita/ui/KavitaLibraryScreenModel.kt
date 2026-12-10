@@ -207,7 +207,7 @@ class KavitaLibraryScreenModel(
     private fun loadMedia(refresh: Boolean = false) {
         screenModelScope.launch(Dispatchers.IO) {
             try {
-                val media = session.catalog.libraries(refresh).filter {
+                val media = source.visibleLibraries(session.catalog.libraries(refresh)).filter {
                     koharia.kavita.kavitaLibraryMatchesScope(it.type, contentScope)
                 }
                 session.checkActive()
@@ -464,7 +464,7 @@ class KavitaLibraryScreenModel(
                 // Read only the persisted scope, preserving the user's newer search or library selection.
                 withContext(NonCancellable) {
                     runCatching {
-                        session.catalog.libraries().filter {
+                        source.visibleLibraries(session.catalog.libraries()).filter {
                             koharia.kavita.kavitaLibraryMatchesScope(it.type, contentScope)
                         }.let { media ->
                             session.checkActive()

@@ -45,6 +45,23 @@ class KavitaPreferences(
         set(value) {
             store.edit().putString("$accountKey::chapter_title_template", value).apply()
         }
+    var visibleLibraryIds: Set<Long>?
+        get() {
+            val prefKey = "$accountKey::visible_libraries"
+            if (!store.contains(prefKey)) return null
+            return store.getString(prefKey, "").orEmpty()
+                .split(',')
+                .mapNotNull { it.trim().toLongOrNull() }
+                .toSet()
+        }
+        set(value) {
+            val prefKey = "$accountKey::visible_libraries"
+            if (value == null) {
+                store.edit().remove(prefKey).apply()
+            } else {
+                store.edit().putString(prefKey, value.sorted().joinToString(",")).apply()
+            }
+        }
     var order: String
         get() = store.getString("$accountKey::order", DEFAULT_ORDER).orEmpty()
         set(value) {

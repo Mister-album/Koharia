@@ -2275,6 +2275,9 @@
     <string name="kavita_dashboard_title_bookmarks">Bookmarks</string>
     <string name="kavita_dashboard_title_all">All series</string>
     <string name="kavita_dashboard_title_authors">Browse authors</string>
+    <string name="label_home">Home</string>
+    <string name="kavita_home_see_all">See all</string>
+    <string name="kavita_home_empty">No visible shelves configured. Customize your shelves to add content here.</string>
     <string name="archive_preparing">Preparing archive…</string>
     <string name="archive_enumerating">Reading archive page list…</string>
     <string name="archive_space_error">Not enough free space to prepare this archive.</string>

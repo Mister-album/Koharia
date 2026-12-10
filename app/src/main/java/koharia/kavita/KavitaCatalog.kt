@@ -59,6 +59,12 @@ class KavitaCatalog(
     suspend fun libraries(refresh: Boolean = false): List<KavitaLibrary> = cached("libraries", refresh) {
         api.libraries()
     }
+    fun observeLibraries(): Flow<List<KavitaLibrary>> =
+        repository.observeCachedGroups(connectionId, account, listOf("libraries")).map { rows ->
+            checkSession()
+            val payload = rows.firstOrNull { it.group == "libraries" }?.payload ?: return@map emptyList()
+            runCatching { json.decodeFromString<List<KavitaLibrary>>(payload) }.getOrDefault(emptyList())
+        }.distinctUntilChanged()
     suspend fun history(refresh: Boolean = false): List<KavitaHistoryEntry> = cached("history", refresh) {
         api.readingHistory()
     }

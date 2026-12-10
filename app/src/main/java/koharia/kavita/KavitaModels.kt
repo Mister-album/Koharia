@@ -323,3 +323,17 @@ internal fun kavitaLibraryMatchesScope(type: Int, scope: LibraryContentScope): B
     LibraryContentScope.BOOK -> type == 2 || type == 4
     LibraryContentScope.COMIC -> type in setOf(0, 1, 3, 5)
 }
+
+internal fun kavitaContentScopes(
+    libraries: List<KavitaLibrary>,
+    visibleLibraryIds: Set<Long>?,
+): Set<LibraryContentScope> {
+    val active = if (visibleLibraryIds == null) libraries else libraries.filter { it.id in visibleLibraryIds }
+    if (active.isEmpty()) return setOf(LibraryContentScope.ALL)
+    val hasComic = active.any { kavitaLibraryMatchesScope(it.type, LibraryContentScope.COMIC) }
+    val hasBook = active.any { kavitaLibraryMatchesScope(it.type, LibraryContentScope.BOOK) }
+    return buildSet {
+        if (hasComic) add(LibraryContentScope.COMIC)
+        if (hasBook) add(LibraryContentScope.BOOK)
+    }.ifEmpty { setOf(LibraryContentScope.ALL) }
+}

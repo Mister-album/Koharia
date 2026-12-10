@@ -71,11 +71,15 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
@@ -144,6 +148,7 @@ class KavitaSource(private val context: Context, override val connectionProfile:
     koharia.connection.ConnectionRemoteBookmarksAdapter,
     koharia.connection.ConnectionDownloadAuthorizationAdapter,
     koharia.connection.ConnectionOrganizationAdapter,
+    koharia.connection.ConnectionDashboardAdapter,
     AutoCloseable {
     override val id = connectionProfile.id
     override val name = connectionProfile.name
@@ -171,7 +176,23 @@ class KavitaSource(private val context: Context, override val connectionProfile:
     override val supportsLatest = true
     val preferences = KavitaPreferences(id)
     val epoch = MutableStateFlow(0L)
+    val visibleLibrariesRevision = MutableStateFlow(0L)
+    val dashboardRevision = MutableStateFlow(0L)
+    private val cachedScopes = MutableStateFlow(setOf(LibraryContentScope.ALL))
     val instanceKey = java.util.UUID.randomUUID().toString()
+
+    fun notifyVisibleLibrariesChanged() {
+        visibleLibrariesRevision.value++
+    }
+
+    fun notifyDashboardChanged() {
+        dashboardRevision.value++
+    }
+
+    fun visibleLibraries(libraries: List<koharia.kavita.KavitaLibrary>): List<koharia.kavita.KavitaLibrary> {
+        val selected = preferences.visibleLibraryIds ?: return libraries
+        return libraries.filter { it.id in selected }
+    }
     private val repository: KavitaRepository = Injekt.get()
     private val mangas: MangaRepository by lazy { Injekt.get() }
     private val chapters: ChapterRepository by lazy { Injekt.get() }
@@ -518,7 +539,36 @@ class KavitaSource(private val context: Context, override val connectionProfile:
         runCatching { KavitaEndpoint.parse(preferences.address) }.isSuccess
     override suspend fun isConnectionReachable() = runCatching { session().api.getAccount() }.isSuccess
     override suspend fun getAccount() = session().api.getAccount().let { ConnectionAccount(it.username, it.roles) }
-    override fun availableContentScopes() = setOf(LibraryContentScope.COMIC, LibraryContentScope.BOOK)
+    override fun availableContentScopes(): Set<LibraryContentScope> = cachedScopes.value
+    override fun contentScopesChanges(): Flow<Set<LibraryContentScope>> =
+        epoch.flatMapLatest {
+            if (!hasValidConnection()) {
+                cachedScopes.value = setOf(LibraryContentScope.ALL)
+                return@flatMapLatest flowOf(setOf(LibraryContentScope.ALL))
+            }
+            val currentSession = session()
+            combine(
+                currentSession.catalog.observeLibraries(),
+                visibleLibrariesRevision,
+            ) { libs, _ ->
+                if (libs.isEmpty()) {
+                    currentSession.scope.launch(Dispatchers.IO) {
+                        runCatching { currentSession.catalog.libraries() }
+                    }
+                }
+                koharia.kavita.kavitaContentScopes(libs, preferences.visibleLibraryIds)
+            }.onStart {
+                val initial = runCatching {
+                    val libs = currentSession.catalog.libraries()
+                    koharia.kavita.kavitaContentScopes(libs, preferences.visibleLibraryIds)
+                }.getOrDefault(cachedScopes.value)
+                cachedScopes.value = initial
+                emit(initial)
+            }.map { scopes ->
+                cachedScopes.value = scopes
+                scopes
+            }.distinctUntilChanged()
+        }
     override suspend fun readerContentScope(manga: Manga, chapter: Chapter): LibraryContentScope {
         val session = session()
         val ref = session.identity.chapter(chapter.url)
@@ -552,6 +602,7 @@ class KavitaSource(private val context: Context, override val connectionProfile:
         organizationScreen(page).copy(entryId = entryId).Content(pageTabs, onRefresh)
     }
     override fun statisticsScreen() = koharia.kavita.ui.KavitaStatisticsScreen(id, showNavigationUp = false)
+    override fun dashboardHomeScreen() = koharia.kavita.ui.KavitaHomeScreen(id)
 
     override fun setupPreferenceScreen(screen: PreferenceScreen) = Unit
     override fun downloadDirectoryName() = "Kavita_${id}_${preferences.accountKey}"
