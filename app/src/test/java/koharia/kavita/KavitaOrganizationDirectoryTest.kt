@@ -3,6 +3,8 @@ package koharia.kavita
 import com.sun.net.httpserver.HttpServer
 import koharia.connection.ConnectionOrganizationEntry
 import koharia.connection.ConnectionOrganizationPage
+import koharia.kavita.ui.KavitaReadingListProgress
+import koharia.kavita.ui.kavitaReadingListProgress
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.AfterEach
@@ -105,5 +107,22 @@ class KavitaOrganizationDirectoryTest {
         assertTrue(completed.isCompleted)
         assertFalse(inProgress.isCompleted)
         assertFalse(unknownTotal.isCompleted)
+    }
+
+    @Test
+    fun `kavitaReadingListProgress computes percentage and completion`() {
+        val doneA = KavitaListItem(id = 1, order = 0, chapterId = 10, pagesRead = 20, pagesTotal = 20)
+        val doneB = KavitaListItem(id = 2, order = 1, chapterId = 11, pagesRead = 15, pagesTotal = 15)
+        val partial = KavitaListItem(id = 3, order = 2, chapterId = 12, pagesRead = 5, pagesTotal = 20)
+        val unread = KavitaListItem(id = 4, order = 3, chapterId = 13, pagesRead = 0, pagesTotal = 20)
+        val almost = KavitaListItem(id = 5, order = 4, chapterId = 14, pagesRead = 999, pagesTotal = 1000)
+        val unknown = KavitaListItem(id = 6, order = 5, chapterId = 15, pagesRead = 0, pagesTotal = 0)
+
+        assertEquals(null, kavitaReadingListProgress(emptyList()))
+        assertEquals(KavitaReadingListProgress(100, true), kavitaReadingListProgress(listOf(doneA, doneB)))
+        assertEquals(KavitaReadingListProgress(62, false), kavitaReadingListProgress(listOf(doneA, partial)))
+        assertEquals(KavitaReadingListProgress(0, false), kavitaReadingListProgress(listOf(unread, unread)))
+        assertEquals(KavitaReadingListProgress(99, false), kavitaReadingListProgress(listOf(doneA, almost)))
+        assertEquals(null, kavitaReadingListProgress(listOf(unknown)))
     }
 }

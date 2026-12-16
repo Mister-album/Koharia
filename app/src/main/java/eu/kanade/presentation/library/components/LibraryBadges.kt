@@ -198,6 +198,36 @@ internal fun LibraryReadProgressCorner(
 }
 
 @Composable
+internal fun LibraryCompletedCorner(
+    modifier: Modifier = Modifier,
+) {
+    val cornerColor = MaterialTheme.colorScheme.primaryContainer
+    val iconColor = MaterialTheme.colorScheme.primary
+    Box(modifier = modifier.size(LibraryReadProgressCornerSize)) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            drawPath(
+                path = Path().apply {
+                    moveTo(0f, 0f)
+                    lineTo(size.width, 0f)
+                    lineTo(size.width, size.height)
+                    close()
+                },
+                color = cornerColor,
+            )
+        }
+        Icon(
+            imageVector = Icons.Filled.Check,
+            contentDescription = null,
+            tint = iconColor,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 3.dp, end = 3.dp)
+                .size(13.dp),
+        )
+    }
+}
+
+@Composable
 internal fun LibraryCornerBadgeStart(
     text: String,
     modifier: Modifier = Modifier,

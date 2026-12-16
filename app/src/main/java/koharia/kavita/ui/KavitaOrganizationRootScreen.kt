@@ -19,11 +19,14 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.ExperimentalMaterialApi
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.pullrefresh.PullRefreshIndicator
 import androidx.compose.material.pullrefresh.pullRefresh
 import androidx.compose.material.pullrefresh.rememberPullRefreshState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -51,6 +54,7 @@ import eu.kanade.core.util.ifSourcesLoaded
 import eu.kanade.presentation.browse.BrowseSourceContent
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.library.components.CommonMangaItemDefaults
+import eu.kanade.presentation.library.components.LibraryCompletedCorner
 import eu.kanade.presentation.library.components.LibraryCornerBadgeStart
 import eu.kanade.presentation.library.components.LibraryReadProgressCorner
 import eu.kanade.presentation.library.components.MangaComfortableGridItem
@@ -79,7 +83,12 @@ import koharia.source.kavita.KavitaSettingsScreen
 import koharia.source.kavita.KavitaSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import tachiyomi.domain.library.model.LibraryDisplayMode
@@ -155,6 +164,7 @@ data class KavitaOrganizationRootScreen(
 
         var collections by remember { mutableStateOf<List<KavitaCollection>>(emptyList()) }
         var readingLists by remember { mutableStateOf<List<KavitaList>>(emptyList()) }
+        var readingListProgress by remember { mutableStateOf<Map<Long, KavitaReadingListProgress>>(emptyMap()) }
         var listItems by remember { mutableStateOf<List<KavitaListItem>>(emptyList()) }
         var entryTitle by remember { mutableStateOf<String?>(null) }
         var loaded by remember { mutableStateOf(false) }
@@ -188,6 +198,26 @@ data class KavitaOrganizationRootScreen(
                             val data = session.catalog.lists(refresh)
                             session.checkActive()
                             readingLists = data
+                            loaded = true
+                            val gate = Semaphore(4)
+                            val progressEntries = coroutineScope {
+                                data.map { list ->
+                                    async {
+                                        if (list.itemCount <= 0) return@async null
+                                        gate.withPermit {
+                                            val items = try {
+                                                session.catalog.readingListItems(list.id, refresh)
+                                            } catch (failure: Exception) {
+                                                if (failure is CancellationException) throw failure
+                                                return@withPermit null
+                                            }
+                                            kavitaReadingListProgress(items)?.let { list.id to it }
+                                        }
+                                    }
+                                }.awaitAll()
+                            }
+                            session.checkActive()
+                            readingListProgress = progressEntries.filterNotNull().toMap()
                         }
                     }
                     loaded = true
@@ -463,6 +493,22 @@ data class KavitaOrganizationRootScreen(
                             key = { it.id },
                             label = { it.title.ifBlank { it.name } },
                             badge = { it.itemCount.takeIf { c -> c > 0 }?.toString() },
+                            completed = { readingListProgress[it.id]?.isCompleted == true },
+                            readProgress = { item ->
+                                if (showLibraryReadProgress) {
+                                    readingListProgress[item.id]
+                                        ?.takeUnless { it.isCompleted }
+                                        ?.let {
+                                            MangaReadProgress(
+                                                readCount = it.percentage.toLong(),
+                                                totalChapterCount = 100,
+                                                display = MangaReadProgressDisplay.PERCENTAGE,
+                                            )
+                                        }
+                                } else {
+                                    null
+                                }
+                            },
                             cover = { item ->
                                 MangaCover(
                                     mangaId = item.id,
@@ -667,6 +713,7 @@ private fun <T> OrganizationGridOrList(
     onLongClick: (T) -> Unit = {},
     header: (@Composable () -> Unit)? = null,
     readProgress: (T) -> MangaReadProgress? = { null },
+    completed: (T) -> Boolean = { false },
 ) {
     if (mode == LibraryDisplayMode.List) {
         LazyColumn(contentPadding = padding) {
@@ -675,6 +722,7 @@ private fun <T> OrganizationGridOrList(
             }
             items(items, key = key) { item ->
                 val progressText = readProgress(item)?.displayText()
+                val isCompleted = completed(item)
                 MangaListItem(
                     coverData = cover(item),
                     title = label(item),
@@ -682,7 +730,15 @@ private fun <T> OrganizationGridOrList(
                     onLongClick = { onLongClick(item) },
                     badge = {
                         badge(item)?.let { Badge(text = it) }
-                        progressText?.let { Badge(text = it) }
+                        if (isCompleted) {
+                            Badge(
+                                imageVector = Icons.Filled.Check,
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                iconColor = MaterialTheme.colorScheme.primary,
+                            )
+                        } else {
+                            progressText?.let { Badge(text = it) }
+                        }
                     },
                 )
             }
@@ -706,8 +762,9 @@ private fun <T> OrganizationGridOrList(
                 val badgeText = badge(item)
                 val progress = readProgress(item)
                 val progressText = progress?.displayText()
+                val isCompleted = completed(item)
                 val coverOverlay: (@Composable BoxScope.() -> Unit)? =
-                    if (badgeText != null || (progress != null && progressText != null)) {
+                    if (badgeText != null || isCompleted || (progress != null && progressText != null)) {
                         {
                             if (badgeText != null) {
                                 LibraryCornerBadgeStart(
@@ -715,7 +772,11 @@ private fun <T> OrganizationGridOrList(
                                     modifier = Modifier.align(Alignment.TopStart),
                                 )
                             }
-                            if (progress != null && progressText != null) {
+                            if (isCompleted) {
+                                LibraryCompletedCorner(
+                                    modifier = Modifier.align(Alignment.TopEnd),
+                                )
+                            } else if (progress != null && progressText != null) {
                                 LibraryReadProgressCorner(
                                     readCount = progress.readCount,
                                     totalChapterCount = progress.totalChapterCount,
@@ -747,4 +808,24 @@ private fun <T> OrganizationGridOrList(
             }
         }
     }
+}
+
+internal data class KavitaReadingListProgress(
+    val percentage: Int,
+    val isCompleted: Boolean,
+)
+
+internal fun kavitaReadingListProgress(items: List<KavitaListItem>): KavitaReadingListProgress? {
+    if (items.isEmpty()) return null
+    if (items.all { it.isCompleted }) {
+        return KavitaReadingListProgress(percentage = 100, isCompleted = true)
+    }
+    val totalPages = items.sumOf { it.pagesTotal.coerceAtLeast(0).toLong() }
+    if (totalPages <= 0L) return null
+    val readPages = items.sumOf {
+        val total = it.pagesTotal.coerceAtLeast(0)
+        it.pagesRead.coerceIn(0, total).toLong()
+    }
+    val percentage = ((readPages * 100L) / totalPages).toInt().coerceIn(0, 99)
+    return KavitaReadingListProgress(percentage = percentage, isCompleted = false)
 }
