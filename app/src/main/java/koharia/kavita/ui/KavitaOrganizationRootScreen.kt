@@ -4,6 +4,7 @@ import android.content.res.Configuration
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -18,6 +19,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.ExperimentalMaterialApi
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -25,6 +27,7 @@ import androidx.compose.material.pullrefresh.PullRefreshIndicator
 import androidx.compose.material.pullrefresh.pullRefresh
 import androidx.compose.material.pullrefresh.rememberPullRefreshState
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -33,6 +36,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -46,6 +50,9 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.paging.compose.collectAsLazyPagingItems
 import cafe.adriel.voyager.core.model.rememberScreenModel
 import cafe.adriel.voyager.navigator.LocalNavigator
@@ -173,9 +180,14 @@ data class KavitaOrganizationRootScreen(
         var toolbarQuery by remember { mutableStateOf<String?>(null) }
         var createName by remember { mutableStateOf<String?>(null) }
         var busy by remember { mutableStateOf(false) }
+        var hideCompletedItems by remember(source.instanceKey, remoteId) { mutableStateOf(false) }
+        var readingListFilter by remember(source.instanceKey) { mutableStateOf(KavitaReadingListFilter.ALL) }
+        val lifecycleOwner = LocalLifecycleOwner.current
 
-        suspend fun load(refresh: Boolean) {
-            loading = true
+        suspend fun load(refresh: Boolean, showIndicator: Boolean = true) {
+            if (showIndicator || !loaded) {
+                loading = true
+            }
             error = null
             try {
                 withContext(Dispatchers.IO) {
@@ -232,6 +244,20 @@ data class KavitaOrganizationRootScreen(
 
         LaunchedEffect(source.instanceKey, page, remoteId) {
             load(false)
+        }
+
+        DisposableEffect(lifecycleOwner, source.instanceKey, page, remoteId) {
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME &&
+                    page == ConnectionOrganizationPage.READ_LISTS &&
+                    loaded &&
+                    !loading
+                ) {
+                    scope.launch { load(refresh = true, showIndicator = false) }
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
         }
 
         BackHandler(toolbarQuery != null) { toolbarQuery = null }
@@ -344,110 +370,132 @@ data class KavitaOrganizationRootScreen(
                     )
                 } else if (remoteId != null && page == ConnectionOrganizationPage.READ_LISTS) {
                     val visibleItems = listItems.filter { item ->
-                        query.isEmpty() ||
-                            item.seriesName.contains(query, ignoreCase = true) ||
-                            item.title.contains(query, ignoreCase = true) ||
-                            KavitaChapterTitle.formatListItem(item).contains(query, ignoreCase = true)
+                        (!hideCompletedItems || !item.isCompleted) && (
+                            query.isEmpty() ||
+                                item.seriesName.contains(query, ignoreCase = true) ||
+                                item.title.contains(query, ignoreCase = true) ||
+                                KavitaChapterTitle.formatListItem(item).contains(query, ignoreCase = true)
+                            )
                     }
-                    if (visibleItems.isEmpty()) {
-                        EmptyScreen(stringResource(MR.strings.no_results_found), Modifier.padding(padding))
-                    } else {
-                        OrganizationGridOrList(
-                            items = visibleItems,
-                            key = { "${it.id}-${it.chapterId}-${it.order}" },
-                            label = {
-                                val name = listOf(
-                                    it.seriesName,
-                                    KavitaChapterTitle.formatListItem(it),
-                                ).filter { s ->
-                                    s.isNotBlank()
-                                }.joinToString(" — ")
-                                "${it.order + 1}. $name"
-                            },
-                            badge = { (it.order + 1).toString() },
-                            readProgress = { item ->
-                                if (showLibraryReadProgress && item.pagesTotal > 0) {
-                                    MangaReadProgress(
-                                        readCount = (item.pagesRead.toLong() * 100 / item.pagesTotal).coerceIn(0, 100),
-                                        totalChapterCount = 100,
-                                        display = MangaReadProgressDisplay.PERCENTAGE,
-                                    )
-                                } else {
-                                    null
-                                }
-                            },
-                            cover = { item ->
-                                MangaCover(
-                                    mangaId = item.chapterId.takeIf { it > 0 } ?: item.seriesId,
-                                    sourceId = sourceId,
-                                    isMangaFavorite = false,
-                                    url = if (item.chapterId > 0) {
-                                        session.api.chapterCover(item.chapterId)
-                                    } else {
-                                        session.api.cover(item.seriesId)
-                                    },
-                                    lastModified = 0L,
+                    val completedCount = listItems.count { it.isCompleted }
+                    Column(Modifier.fillMaxSize().padding(padding)) {
+                        Row(
+                            modifier = Modifier
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            TextButton(
+                                enabled = !busy && listItems.isNotEmpty(),
+                                onClick = {
+                                    val index = readingQueueResumeIndex(
+                                        listItems.map { it.isCompleted },
+                                        -1,
+                                    ) ?: return@TextButton
+                                    busy = true
+                                    scope.launch {
+                                        try {
+                                            launchKavitaReadingListItem(
+                                                context,
+                                                source,
+                                                remoteId,
+                                                listItems[index],
+                                                listItems,
+                                            )
+                                        } catch (failure: Exception) {
+                                            if (failure is CancellationException) throw failure
+                                            snackbar.showSnackbar(context.kavitaError(failure))
+                                        } finally {
+                                            busy = false
+                                        }
+                                    }
+                                },
+                            ) {
+                                Text(stringResource(MR.strings.action_resume))
+                            }
+                            TextButton(
+                                enabled = !busy && listItems.isNotEmpty(),
+                                onClick = { export.launch("$title.cbl") },
+                            ) {
+                                Text(stringResource(MR.strings.kavita_cbl_export))
+                            }
+                            FilterChip(
+                                selected = hideCompletedItems,
+                                onClick = { hideCompletedItems = !hideCompletedItems },
+                                label = { Text(stringResource(MR.strings.action_filter_unread)) },
+                            )
+                            if (listItems.isNotEmpty()) {
+                                Text(
+                                    text = "$completedCount/${listItems.size}",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
-                            },
-                            mode = displayMode,
-                            columns = gridColumns,
-                            padding = padding,
-                            header = {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                ) {
-                                    TextButton(
-                                        enabled = !busy && listItems.isNotEmpty(),
-                                        onClick = {
-                                            val index = readingQueueResumeIndex(
-                                                listItems.map { it.isCompleted },
-                                                -1,
-                                            ) ?: return@TextButton
-                                            busy = true
-                                            scope.launch {
-                                                try {
-                                                    launchKavitaReadingListItem(
-                                                        context,
-                                                        source,
-                                                        remoteId,
-                                                        listItems[index],
-                                                        listItems,
-                                                    )
-                                                } catch (failure: Exception) {
-                                                    if (failure is CancellationException) throw failure
-                                                    snackbar.showSnackbar(context.kavitaError(failure))
-                                                } finally {
-                                                    busy = false
-                                                }
-                                            }
+                            }
+                        }
+                        if (visibleItems.isEmpty()) {
+                            EmptyScreen(stringResource(MR.strings.no_results_found), Modifier.weight(1f))
+                        } else {
+                            OrganizationGridOrList(
+                                items = visibleItems,
+                                key = { "${it.id}-${it.chapterId}-${it.order}" },
+                                label = {
+                                    val name = listOf(
+                                        it.seriesName,
+                                        KavitaChapterTitle.formatListItem(it),
+                                    ).filter { s ->
+                                        s.isNotBlank()
+                                    }.joinToString(" — ")
+                                    "${it.order + 1}. $name"
+                                },
+                                badge = { (it.order + 1).toString() },
+                                completed = { it.isCompleted },
+                                readProgress = { item ->
+                                    if (showLibraryReadProgress && !item.isCompleted && item.pagesTotal > 0) {
+                                        MangaReadProgress(
+                                            readCount = (item.pagesRead.toLong() * 100 / item.pagesTotal).coerceIn(
+                                                0,
+                                                99,
+                                            ),
+                                            totalChapterCount = 100,
+                                            display = MangaReadProgressDisplay.PERCENTAGE,
+                                        )
+                                    } else {
+                                        null
+                                    }
+                                },
+                                cover = { item ->
+                                    MangaCover(
+                                        mangaId = item.chapterId.takeIf { it > 0 } ?: item.seriesId,
+                                        sourceId = sourceId,
+                                        isMangaFavorite = false,
+                                        url = if (item.chapterId > 0) {
+                                            session.api.chapterCover(item.chapterId)
+                                        } else {
+                                            session.api.cover(item.seriesId)
                                         },
-                                    ) {
-                                        Text(stringResource(MR.strings.action_resume))
+                                        lastModified = 0L,
+                                    )
+                                },
+                                mode = displayMode,
+                                columns = gridColumns,
+                                padding = PaddingValues(0.dp),
+                                onClick = { item ->
+                                    if (busy) return@OrganizationGridOrList
+                                    busy = true
+                                    scope.launch {
+                                        try {
+                                            launchKavitaReadingListItem(context, source, remoteId, item, listItems)
+                                        } catch (failure: Exception) {
+                                            if (failure is CancellationException) throw failure
+                                            snackbar.showSnackbar(context.kavitaError(failure))
+                                        } finally {
+                                            busy = false
+                                        }
                                     }
-                                    TextButton(
-                                        enabled = !busy && listItems.isNotEmpty(),
-                                        onClick = { export.launch("$title.cbl") },
-                                    ) {
-                                        Text(stringResource(MR.strings.kavita_cbl_export))
-                                    }
-                                }
-                            },
-                            onClick = { item ->
-                                if (busy) return@OrganizationGridOrList
-                                busy = true
-                                scope.launch {
-                                    try {
-                                        launchKavitaReadingListItem(context, source, remoteId, item, listItems)
-                                    } catch (failure: Exception) {
-                                        if (failure is CancellationException) throw failure
-                                        snackbar.showSnackbar(context.kavitaError(failure))
-                                    } finally {
-                                        busy = false
-                                    }
-                                }
-                            },
-                        )
+                                },
+                            )
+                        }
                     }
                 } else if (page == ConnectionOrganizationPage.COLLECTIONS) {
                     val visible = collections.filter {
@@ -482,52 +530,87 @@ data class KavitaOrganizationRootScreen(
                         )
                     }
                 } else {
-                    val visible = readingLists.filter {
+                    val visible = filterAndSortKavitaReadingLists(
+                        readingLists,
+                        readingListProgress,
+                        readingListFilter,
+                    ).filter {
                         query.isEmpty() || it.title.ifBlank { it.name }.contains(query, ignoreCase = true)
                     }
-                    if (visible.isEmpty()) {
-                        EmptyScreen(stringResource(MR.strings.no_results_found), Modifier.padding(padding))
-                    } else {
-                        OrganizationGridOrList(
-                            items = visible,
-                            key = { it.id },
-                            label = { it.title.ifBlank { it.name } },
-                            badge = { it.itemCount.takeIf { c -> c > 0 }?.toString() },
-                            completed = { readingListProgress[it.id]?.isCompleted == true },
-                            readProgress = { item ->
-                                if (showLibraryReadProgress) {
-                                    readingListProgress[item.id]
-                                        ?.takeUnless { it.isCompleted }
-                                        ?.let {
-                                            MangaReadProgress(
-                                                readCount = it.percentage.toLong(),
-                                                totalChapterCount = 100,
-                                                display = MangaReadProgressDisplay.PERCENTAGE,
-                                            )
-                                        }
-                                } else {
-                                    null
-                                }
-                            },
-                            cover = { item ->
-                                MangaCover(
-                                    mangaId = item.id,
-                                    sourceId = sourceId,
-                                    isMangaFavorite = false,
-                                    url = session.api.readingListCover(item.id),
-                                    lastModified = 0L,
+                    Column(Modifier.fillMaxSize().padding(padding)) {
+                        if (readingLists.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                FilterChip(
+                                    selected = readingListFilter == KavitaReadingListFilter.ALL,
+                                    onClick = { readingListFilter = KavitaReadingListFilter.ALL },
+                                    label = { Text(stringResource(MR.strings.all)) },
                                 )
-                            },
-                            mode = displayMode,
-                            columns = gridColumns,
-                            padding = padding,
-                            onClick = { item ->
-                                navigator.push(copy(entryId = item.id.toString(), showNavigationUp = true))
-                            },
-                            onLongClick = { item ->
-                                navigator.push(KavitaOrganizationScreen(sourceId, "ReadingList", item.id))
-                            },
-                        )
+                                FilterChip(
+                                    selected = readingListFilter == KavitaReadingListFilter.READING,
+                                    onClick = { readingListFilter = KavitaReadingListFilter.READING },
+                                    label = { Text(stringResource(MR.strings.reading)) },
+                                )
+                                FilterChip(
+                                    selected = readingListFilter == KavitaReadingListFilter.UNREAD,
+                                    onClick = { readingListFilter = KavitaReadingListFilter.UNREAD },
+                                    label = { Text(stringResource(MR.strings.action_filter_unread)) },
+                                )
+                                FilterChip(
+                                    selected = readingListFilter == KavitaReadingListFilter.COMPLETED,
+                                    onClick = { readingListFilter = KavitaReadingListFilter.COMPLETED },
+                                    label = { Text(stringResource(MR.strings.completed)) },
+                                )
+                            }
+                        }
+                        if (visible.isEmpty()) {
+                            EmptyScreen(stringResource(MR.strings.no_results_found), Modifier.weight(1f))
+                        } else {
+                            OrganizationGridOrList(
+                                items = visible,
+                                key = { it.id },
+                                label = { it.title.ifBlank { it.name } },
+                                badge = { it.itemCount.takeIf { c -> c > 0 }?.toString() },
+                                completed = { readingListProgress[it.id]?.isCompleted == true },
+                                readProgress = { item ->
+                                    if (showLibraryReadProgress) {
+                                        readingListProgress[item.id]
+                                            ?.takeUnless { it.isCompleted }
+                                            ?.let {
+                                                MangaReadProgress(
+                                                    readCount = it.percentage.toLong(),
+                                                    totalChapterCount = 100,
+                                                    display = MangaReadProgressDisplay.PERCENTAGE,
+                                                )
+                                            }
+                                    } else {
+                                        null
+                                    }
+                                },
+                                cover = { item ->
+                                    MangaCover(
+                                        mangaId = item.id,
+                                        sourceId = sourceId,
+                                        isMangaFavorite = false,
+                                        url = session.api.readingListCover(item.id),
+                                        lastModified = 0L,
+                                    )
+                                },
+                                mode = displayMode,
+                                columns = gridColumns,
+                                padding = PaddingValues(0.dp),
+                                onClick = { item ->
+                                    navigator.push(copy(entryId = item.id.toString(), showNavigationUp = true))
+                                },
+                                onLongClick = { item ->
+                                    navigator.push(KavitaOrganizationScreen(sourceId, "ReadingList", item.id))
+                                },
+                            )
+                        }
                     }
                 }
                 PullRefreshIndicator(
@@ -814,6 +897,39 @@ internal data class KavitaReadingListProgress(
     val percentage: Int,
     val isCompleted: Boolean,
 )
+
+internal enum class KavitaReadingListFilter {
+    ALL,
+    READING,
+    UNREAD,
+    COMPLETED,
+}
+
+internal fun filterAndSortKavitaReadingLists(
+    lists: List<KavitaList>,
+    progressById: Map<Long, KavitaReadingListProgress>,
+    filter: KavitaReadingListFilter,
+): List<KavitaList> {
+    val filtered = when (filter) {
+        KavitaReadingListFilter.ALL -> lists
+        KavitaReadingListFilter.READING -> lists.filter { list ->
+            val p = progressById[list.id]
+            p != null && !p.isCompleted && p.percentage > 0
+        }
+        KavitaReadingListFilter.UNREAD -> lists.filter { list ->
+            val p = progressById[list.id]
+            p == null || (!p.isCompleted && p.percentage == 0)
+        }
+        KavitaReadingListFilter.COMPLETED -> lists.filter { list ->
+            progressById[list.id]?.isCompleted == true
+        }
+    }
+    return if (filter == KavitaReadingListFilter.ALL) {
+        filtered.sortedBy { progressById[it.id]?.isCompleted == true }
+    } else {
+        filtered
+    }
+}
 
 internal fun kavitaReadingListProgress(items: List<KavitaListItem>): KavitaReadingListProgress? {
     if (items.isEmpty()) return null

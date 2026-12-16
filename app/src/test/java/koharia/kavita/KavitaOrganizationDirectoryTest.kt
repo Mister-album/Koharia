@@ -3,7 +3,9 @@ package koharia.kavita
 import com.sun.net.httpserver.HttpServer
 import koharia.connection.ConnectionOrganizationEntry
 import koharia.connection.ConnectionOrganizationPage
+import koharia.kavita.ui.KavitaReadingListFilter
 import koharia.kavita.ui.KavitaReadingListProgress
+import koharia.kavita.ui.filterAndSortKavitaReadingLists
 import koharia.kavita.ui.kavitaReadingListProgress
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
@@ -124,5 +126,36 @@ class KavitaOrganizationDirectoryTest {
         assertEquals(KavitaReadingListProgress(0, false), kavitaReadingListProgress(listOf(unread, unread)))
         assertEquals(KavitaReadingListProgress(99, false), kavitaReadingListProgress(listOf(doneA, almost)))
         assertEquals(null, kavitaReadingListProgress(listOf(unknown)))
+    }
+
+    @Test
+    fun `filterAndSortKavitaReadingLists filters by status and sorts completed last in ALL`() {
+        val completed = KavitaList(id = 1, title = "Done")
+        val reading = KavitaList(id = 2, title = "Reading")
+        val unread = KavitaList(id = 3, title = "Unread")
+        val noProgress = KavitaList(id = 4, title = "NoProgress")
+        val lists = listOf(completed, reading, unread, noProgress)
+        val progress = mapOf(
+            1L to KavitaReadingListProgress(100, true),
+            2L to KavitaReadingListProgress(35, false),
+            3L to KavitaReadingListProgress(0, false),
+        )
+
+        assertEquals(
+            listOf(reading, unread, noProgress, completed),
+            filterAndSortKavitaReadingLists(lists, progress, KavitaReadingListFilter.ALL),
+        )
+        assertEquals(
+            listOf(reading),
+            filterAndSortKavitaReadingLists(lists, progress, KavitaReadingListFilter.READING),
+        )
+        assertEquals(
+            listOf(unread, noProgress),
+            filterAndSortKavitaReadingLists(lists, progress, KavitaReadingListFilter.UNREAD),
+        )
+        assertEquals(
+            listOf(completed),
+            filterAndSortKavitaReadingLists(lists, progress, KavitaReadingListFilter.COMPLETED),
+        )
     }
 }
