@@ -839,9 +839,9 @@ private fun <T> OrganizationGridOrList(
             verticalArrangement = Arrangement.spacedBy(CommonMangaItemDefaults.GridVerticalSpacer),
         ) {
             if (header != null) {
-                item(span = { GridItemSpan(maxLineSpan) }) { header() }
+                item(span = { GridItemSpan(maxLineSpan) }, contentType = "header") { header() }
             }
-            items(items, key = key) { item ->
+            items(items, key = key, contentType = { mode }) { item ->
                 val badgeText = badge(item)
                 val progress = readProgress(item)
                 val progressText = progress?.displayText()

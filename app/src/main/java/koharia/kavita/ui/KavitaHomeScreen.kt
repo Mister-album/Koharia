@@ -55,6 +55,9 @@ import koharia.source.kavita.KavitaSettingsScreen
 import koharia.source.kavita.KavitaSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
@@ -131,33 +134,37 @@ class KavitaHomeScreen(private val sourceId: Long) : Screen() {
                         .filter { it["visible"]?.jsonPrimitive?.booleanOrNull != false }
                         .sortedBy { it.longValue("order") }
                     val visibleLibIds = source.preferences.visibleLibraryIds
-                    rows.mapNotNull { row ->
-                        val id = row.longValue("id")
-                        val smartFilterId = row.longValue("smartFilterId")
-                        val encoded = row.textValue("smartFilterEncoded")
-                        val entityType = row.longValue("entityType")
-                        val filter: KavitaFilter? = when {
-                            smartFilterId > 0 && encoded.isNotBlank() && entityType == 0L -> {
-                                val decoded = session.catalog.postResource(
-                                    "Filter/decode",
-                                    buildJsonObject { put("encodedFilter", encoded) },
-                                    refresh,
-                                )
-                                runCatching {
-                                    session.api.json.decodeFromString<KavitaFilter>(decoded.toString())
-                                }.getOrNull()
+                    coroutineScope {
+                        rows.map { row ->
+                            async {
+                                val id = row.longValue("id")
+                                val smartFilterId = row.longValue("smartFilterId")
+                                val encoded = row.textValue("smartFilterEncoded")
+                                val entityType = row.longValue("entityType")
+                                val filter: KavitaFilter? = when {
+                                    smartFilterId > 0 && encoded.isNotBlank() && entityType == 0L -> {
+                                        val decoded = session.catalog.postResource(
+                                            "Filter/decode",
+                                            buildJsonObject { put("encodedFilter", encoded) },
+                                            refresh,
+                                        )
+                                        runCatching {
+                                            session.api.json.decodeFromString<KavitaFilter>(decoded.toString())
+                                        }.getOrNull()
+                                    }
+                                    else -> kavitaBuiltinDashboardFilter(row.textValue("name"))
+                                }
+                                if (filter == null) return@async null
+                                val items = session.catalog.page(1, filter).items
+                                    .let { list ->
+                                        if (visibleLibIds == null) list else list.filter { it.libraryId in visibleLibIds }
+                                    }
+                                    .take(20)
+                                if (items.isEmpty()) return@async null
+                                val filterJson = runCatching { session.api.json.encodeToString(filter) }.getOrNull()
+                                KavitaHomeShelf(id = id, row = row, filterJson = filterJson, series = items)
                             }
-                            else -> kavitaBuiltinDashboardFilter(row.textValue("name"))
-                        }
-                        if (filter == null) return@mapNotNull null
-                        val items = session.catalog.page(1, filter).items
-                            .let { list ->
-                                if (visibleLibIds == null) list else list.filter { it.libraryId in visibleLibIds }
-                            }
-                            .take(20)
-                        if (items.isEmpty()) return@mapNotNull null
-                        val filterJson = runCatching { session.api.json.encodeToString(filter) }.getOrNull()
-                        KavitaHomeShelf(id = id, row = row, filterJson = filterJson, series = items)
+                        }.awaitAll().filterNotNull()
                     }
                 }
                 session.checkActive()
@@ -230,7 +237,7 @@ class KavitaHomeScreen(private val sourceId: Long) : Screen() {
                         ),
                         verticalArrangement = Arrangement.spacedBy(16.dp),
                     ) {
-                        items(shelves, key = { it.id }) { shelf ->
+                        items(shelves, key = { it.id }, contentType = { "shelf" }) { shelf ->
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
@@ -253,28 +260,40 @@ class KavitaHomeScreen(private val sourceId: Long) : Screen() {
                                     contentPadding = PaddingValues(horizontal = 16.dp),
                                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                                 ) {
-                                    items(shelf.series, key = { "${shelf.id}-${it.id}" }) { series ->
-                                        val readProgress = if (showReadProgress && series.pages > 0) {
-                                            MangaReadProgress(
-                                                readCount = (series.pagesRead.toLong() * 100 / series.pages)
-                                                    .coerceIn(0, 100),
-                                                totalChapterCount = 100,
-                                                display = MangaReadProgressDisplay.PERCENTAGE,
-                                            )
-                                        } else {
-                                            null
+                                    items(
+                                        shelf.series,
+                                        key = { "${shelf.id}-${it.id}" },
+                                        contentType = { "series_card" },
+                                    ) { series ->
+                                        val readProgress = remember(showReadProgress, series.pages, series.pagesRead) {
+                                            if (showReadProgress && series.pages > 0) {
+                                                MangaReadProgress(
+                                                    readCount = (series.pagesRead.toLong() * 100 / series.pages)
+                                                        .coerceIn(0, 100),
+                                                    totalChapterCount = 100,
+                                                    display = MangaReadProgressDisplay.PERCENTAGE,
+                                                )
+                                            } else {
+                                                null
+                                            }
                                         }
                                         val readProgressText = readProgress?.displayText()
+                                        val coverData = remember(sourceId, series.id, series.coverImage) {
+                                            MangaCover(
+                                                mangaId = series.id,
+                                                sourceId = sourceId,
+                                                isMangaFavorite = false,
+                                                url = session.api.cover(series.id, series.coverImage),
+                                                lastModified = 0L,
+                                            )
+                                        }
+                                        val title = remember(series.localizedName, series.name) {
+                                            series.localizedName.ifBlank { series.name }
+                                        }
                                         Box(Modifier.width(132.dp)) {
                                             MangaCompactGridItem(
-                                                coverData = MangaCover(
-                                                    mangaId = series.id,
-                                                    sourceId = sourceId,
-                                                    isMangaFavorite = false,
-                                                    url = session.api.cover(series.id, series.coverImage),
-                                                    lastModified = 0L,
-                                                ),
-                                                title = series.localizedName.ifBlank { series.name },
+                                                coverData = coverData,
+                                                title = title,
                                                 coverOverlay = if (readProgress != null && readProgressText != null) {
                                                     {
                                                         LibraryReadProgressCorner(

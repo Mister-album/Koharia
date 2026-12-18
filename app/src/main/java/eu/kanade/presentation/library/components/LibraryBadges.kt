@@ -1,9 +1,9 @@
 package eu.kanade.presentation.library.components
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.semantics.contentDescription
@@ -168,17 +169,21 @@ internal fun LibraryReadProgressCorner(
     val cornerColor = MaterialTheme.colorScheme.primaryContainer
     val progressColor = MaterialTheme.colorScheme.primary
     Box(modifier = modifier.size(LibraryReadProgressCornerSize)) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            drawPath(
-                path = Path().apply {
-                    moveTo(0f, 0f)
-                    lineTo(size.width, 0f)
-                    lineTo(size.width, size.height)
-                    close()
+        Spacer(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val path = Path().apply {
+                        moveTo(0f, 0f)
+                        lineTo(size.width, 0f)
+                        lineTo(size.width, size.height)
+                        close()
+                    }
+                    onDrawBehind {
+                        drawPath(path = path, color = cornerColor)
+                    }
                 },
-                color = cornerColor,
-            )
-        }
+        )
         Text(
             text = text ?: "$readCount/$totalChapterCount",
             color = progressColor,
@@ -204,17 +209,21 @@ internal fun LibraryCompletedCorner(
     val cornerColor = MaterialTheme.colorScheme.primaryContainer
     val iconColor = MaterialTheme.colorScheme.primary
     Box(modifier = modifier.size(LibraryReadProgressCornerSize)) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            drawPath(
-                path = Path().apply {
-                    moveTo(0f, 0f)
-                    lineTo(size.width, 0f)
-                    lineTo(size.width, size.height)
-                    close()
+        Spacer(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val path = Path().apply {
+                        moveTo(0f, 0f)
+                        lineTo(size.width, 0f)
+                        lineTo(size.width, size.height)
+                        close()
+                    }
+                    onDrawBehind {
+                        drawPath(path = path, color = cornerColor)
+                    }
                 },
-                color = cornerColor,
-            )
-        }
+        )
         Icon(
             imageVector = Icons.Filled.Check,
             contentDescription = null,
@@ -237,17 +246,21 @@ internal fun LibraryCornerBadgeStart(
     val cornerColor = MaterialTheme.colorScheme.primaryContainer
     val textColor = MaterialTheme.colorScheme.primary
     Box(modifier = modifier.size(LibraryReadProgressCornerSize)) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            drawPath(
-                path = Path().apply {
-                    moveTo(0f, 0f)
-                    lineTo(size.width, 0f)
-                    lineTo(0f, size.height)
-                    close()
+        Spacer(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val path = Path().apply {
+                        moveTo(0f, 0f)
+                        lineTo(size.width, 0f)
+                        lineTo(0f, size.height)
+                        close()
+                    }
+                    onDrawBehind {
+                        drawPath(path = path, color = cornerColor)
+                    }
                 },
-                color = cornerColor,
-            )
-        }
+        )
         Text(
             text = text,
             color = textColor,
