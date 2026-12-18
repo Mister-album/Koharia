@@ -16,6 +16,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -31,6 +32,7 @@ import koharia.kavita.KavitaCbl
 import koharia.kavita.KavitaCblDecision
 import koharia.kavita.KavitaCblImport
 import koharia.kavita.KavitaChapter
+import koharia.kavita.KavitaChapterTitle
 import koharia.kavita.KavitaFilter
 import koharia.kavita.KavitaFilterStatement
 import koharia.kavita.KavitaSeries
@@ -222,6 +224,7 @@ internal fun KavitaChapterPicker(
     var results by remember { mutableStateOf<KavitaSeriesPage?>(null) }
     var selected by remember { mutableStateOf<KavitaSeries?>(null) }
     var chapters by remember { mutableStateOf<List<KavitaChapter>>(emptyList()) }
+    var libraryType by remember { mutableIntStateOf(0) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(submitted, page, selected) {
@@ -237,7 +240,9 @@ internal fun KavitaChapterPicker(
                         ),
                     )
                 } else {
-                    chapters = session.catalog.volumes(selected!!.id).flatMap { volume ->
+                    val current = selected!!
+                    libraryType = session.catalog.libraries().firstOrNull { it.id == current.libraryId }?.type ?: 0
+                    chapters = session.catalog.volumes(current.id).flatMap { volume ->
                         volume.chapters.map { it.copy(volumeId = volume.id) }
                     }.distinctBy { it.id }
                 }
@@ -282,7 +287,7 @@ internal fun KavitaChapterPicker(
                         items(chapters, key = { it.id }) { chapter ->
                             ListItem(
                                 headlineContent = {
-                                    Text(chapter.titleName.ifBlank { chapter.title }.ifBlank { chapter.range })
+                                    Text(KavitaChapterTitle.formatChapter(chapter, libraryType))
                                 },
                                 modifier = Modifier.clickable(!busy) { onSelect(selected!!, chapter) },
                             )

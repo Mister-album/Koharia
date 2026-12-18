@@ -2,22 +2,30 @@ package koharia.source.kavita
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
@@ -35,9 +43,11 @@ import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.util.system.openInBrowser
 import koharia.connection.ConnectionProfileManager
 import koharia.connection.ConnectionValidation
+import koharia.connection.LibraryContentScope
 import koharia.connection.ui.ConnectionAddressSetting
 import koharia.kavita.KavitaApiClient
 import koharia.kavita.KavitaEndpoint
+import koharia.kavita.KavitaLibrary
 import koharia.kavita.ui.kavitaError
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -45,6 +55,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.components.EInkCircularProgressIndicator
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
 import uy.kohesive.injekt.Injekt
@@ -133,6 +144,32 @@ class KavitaSettingsScreen(
                     keyboardType = KeyboardType.Password,
                 ) { key = it.trim() }
                 PreferenceGroupHeader(stringResource(MR.strings.pref_category_library))
+                if (!isNew) {
+                    val activeSource = remember(sourceId) {
+                        Injekt.get<SourceManager>().get(sourceId) as? KavitaSource
+                    }
+                    var visibleLibraries by remember(preferences.accountKey) {
+                        mutableStateOf(preferences.visibleLibraryIds)
+                    }
+                    if (activeSource != null && activeSource.hasValidConnection()) {
+                        KavitaVisibleLibrariesSetting(
+                            accountKey = preferences.accountKey,
+                            selected = visibleLibraries,
+                            enabled = !saving,
+                            onChange = { draft ->
+                                visibleLibraries = draft
+                                preferences.visibleLibraryIds = draft
+                                activeSource.notifyVisibleLibrariesChanged()
+                                LibraryContentScope.entries.forEach(activeSource::clearBrowseSession)
+                            },
+                            load = {
+                                withContext(Dispatchers.IO) {
+                                    activeSource.session().catalog.libraries(refresh = true)
+                                }
+                            },
+                        )
+                    }
+                }
                 KavitaTextSetting(
                     title = stringResource(MR.strings.kavita_chapter_template),
                     value = chapterTemplate,
@@ -352,5 +389,87 @@ private fun KavitaTextSetting(
                 TextButton(onClick = { showDialog = false }) { Text(stringResource(MR.strings.action_cancel)) }
             },
         )
+    }
+}
+
+@Composable
+private fun KavitaVisibleLibrariesSetting(
+    accountKey: String?,
+    selected: Set<Long>?,
+    enabled: Boolean,
+    onChange: (Set<Long>?) -> Unit,
+    load: suspend () -> List<KavitaLibrary>,
+) {
+    var open by remember(accountKey) { mutableStateOf(false) }
+    val context = LocalContext.current
+    TextPreferenceWidget(
+        title = stringResource(MR.strings.komga_pref_default_libraries_title),
+        subtitle = if (selected == null) {
+            stringResource(MR.strings.suwayomi_libraries_all)
+        } else {
+            stringResource(MR.strings.suwayomi_libraries_selected, selected.size)
+        },
+        enabled = enabled,
+        onPreferenceClick = { open = true },
+    )
+    if (!open) return
+    var libraries by remember { mutableStateOf<List<KavitaLibrary>?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var draft by remember { mutableStateOf(selected) }
+    var attempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(accountKey, attempt) {
+        error = null
+        try {
+            libraries = load()
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            error = context.kavitaError(e)
+        }
+    }
+    AlertDialog(
+        onDismissRequest = { open = false },
+        title = { Text(stringResource(MR.strings.komga_pref_default_libraries_title)) },
+        text = {
+            LazyColumn {
+                item {
+                    LibraryChoice(stringResource(MR.strings.suwayomi_libraries_all), draft == null) {
+                        draft = if (draft == null) libraries.orEmpty().map { it.id }.toSet() else null
+                    }
+                }
+                if (libraries == null && error == null) item { EInkCircularProgressIndicator() }
+                error?.let { message ->
+                    item {
+                        Text(message)
+                        TextButton(onClick = { attempt++ }) { Text(stringResource(MR.strings.action_retry)) }
+                    }
+                }
+                items(libraries.orEmpty(), key = { it.id }) { lib ->
+                    LibraryChoice(lib.name, draft == null || lib.id in draft.orEmpty()) {
+                        val current = draft ?: libraries.orEmpty().map { it.id }.toSet()
+                        draft = if (lib.id in current) current - lib.id else current + lib.id
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = libraries != null, onClick = {
+                onChange(draft)
+                open = false
+            }) {
+                Text(stringResource(MR.strings.action_ok))
+            }
+        },
+        dismissButton = { TextButton(onClick = { open = false }) { Text(stringResource(MR.strings.action_cancel)) } },
+    )
+}
+
+@Composable
+private fun LibraryChoice(label: String, checked: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().toggleable(value = checked, onValueChange = { onClick() }),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = checked, onCheckedChange = null)
+        Text(label)
     }
 }

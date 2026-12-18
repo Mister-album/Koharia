@@ -24,15 +24,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
-import eu.kanade.domain.chapter.interactor.SyncChaptersWithSource
-import eu.kanade.domain.manga.model.toSManga
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.library.components.ManualDownloadIndicator
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
-import koharia.connection.ChapterFetchOrigin
 import koharia.connection.rememberConnectionShelfEntries
-import koharia.epub.EpubReaderLauncher
+import koharia.kavita.KavitaChapterTitle
 import koharia.kavita.KavitaFilter
 import koharia.kavita.KavitaFilterStatement
 import koharia.kavita.KavitaListItem
@@ -53,7 +50,6 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
-import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.Scaffold
@@ -205,7 +201,7 @@ class KavitaExploreScreen(
                             headlineContent = { Text(stringResource(label)) },
                             modifier = Modifier.clickable {
                                 when (path) {
-                                    "stats" -> navigator.push(KavitaPersonalScreen(sourceId, path))
+                                    "stats" -> navigator.push(KavitaStatisticsScreen(sourceId))
                                     "annotations" -> navigator.push(KavitaAnnotationBrowserScreen(sourceId))
                                     "continue" -> shelf(
                                         listOf(KavitaFilterStatement(20, 1, "0"), KavitaFilterStatement(20, 3, "100")),
@@ -233,8 +229,16 @@ class KavitaExploreScreen(
                         } else {
                             null
                         }
+                        val displayTitle = if (member != null) {
+                            listOf(member.seriesName, KavitaChapterTitle.formatListItem(member))
+                                .filter { it.isNotBlank() }
+                                .joinToString(" — ")
+                                .ifBlank { title }
+                        } else {
+                            title
+                        }
                         ListItem(
-                            headlineContent = { Text(title) },
+                            headlineContent = { Text(displayTitle) },
                             supportingContent = row.text("summary").takeIf {
                                 it.isNotBlank()
                             }?.let { { Text(it, maxLines = 3) } },
@@ -270,43 +274,10 @@ class KavitaExploreScreen(
                                     )
                                     section == "ReadingList/items" -> run {
                                         val item = session.api.json.decodeFromString<KavitaListItem>(row.toString())
-                                        val chapter = withContext(Dispatchers.IO) {
-                                            val manga = source.materialize(
-                                                source.toManga(session.catalog.series(item.seriesId)),
-                                            )
-                                            Injekt.get<SyncChaptersWithSource>().fetchAndSync(
-                                                manga,
-                                                source,
-                                                ChapterFetchOrigin.OPEN,
-                                            )
-                                            Injekt.get<ChapterRepository>().getChapterByMangaId(manga.id).first {
-                                                session.identity.chapter(it.url).chapterId == item.chapterId
-                                            }
+                                        val members = rows.orEmpty().map {
+                                            session.api.decode<KavitaListItem>(it.toString())
                                         }
-                                        val queue = withContext(Dispatchers.IO) {
-                                            val members = rows.orEmpty().map {
-                                                session.api.decode<KavitaListItem>(it.toString())
-                                            }
-                                            source.createReadingQueue(
-                                                session.catalog.lists().firstOrNull {
-                                                    it.id == readingListId
-                                                }?.title.orEmpty(),
-                                                members,
-                                            )
-                                        }
-                                        val intent = EpubReaderLauncher().resolveIntent(
-                                            context,
-                                            chapter.mangaId,
-                                            chapter.id,
-                                        )
-                                        context.startActivity(
-                                            koharia.connection.ConnectionReadingQueueController.attach(
-                                                intent,
-                                                source.id,
-                                                queue,
-                                                chapter.url,
-                                            ),
-                                        )
+                                        launchKavitaReadingListItem(context, source, readingListId, item, members)
                                     }
                                     section == "Collection" -> navigator.push(
                                         KavitaOrganizationScreen(sourceId, "Collection", remoteId),

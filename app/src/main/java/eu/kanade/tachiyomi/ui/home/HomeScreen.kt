@@ -109,6 +109,15 @@ object HomeScreen : Screen() {
         val showCollections by libraryPreferences.showCollections.collectPreferenceAsState()
         val showReadLists by libraryPreferences.showReadLists.collectPreferenceAsState()
         val mergeOrganizations by libraryPreferences.mergeOrganizationPages.collectPreferenceAsState()
+        val showStatistics by libraryPreferences.showStatistics.collectPreferenceAsState()
+        val statisticsActive =
+            remember(activeConnectionId, registeredSources, showStatistics) {
+                showStatistics &&
+                    (
+                        Injekt.get<SourceManager>().get(activeConnectionId)
+                            is koharia.connection.ConnectionStatisticsAdapter
+                        )
+            }
         val organizationNavigation = koharia.connection.ConnectionOrganizationNavigation.create(
             organizationPages,
             showCollections,
@@ -116,26 +125,30 @@ object HomeScreen : Screen() {
             mergeOrganizations,
         )
         val organizationTabs = koharia.connection.ui.organizationNavigationTabs(organizationNavigation)
-        val defaultLibraryTab: ConnectionLibraryTab = if (classificationEnabled) ComicsTab else LibraryTab
-        val tabs = if (classificationEnabled) {
-            buildList<eu.kanade.presentation.util.Tab> {
-                add(ComicsTab)
-                add(BooksTab)
-                if (suwayomiActive) add(SuwayomiBrowseTab)
-                addAll(organizationTabs)
-                add(HistoryTab)
-                add(MoreTab)
+        val dashboardActive =
+            remember(activeConnectionId, registeredSources) {
+                Injekt.get<SourceManager>().get(activeConnectionId) is koharia.connection.ConnectionDashboardAdapter
             }
-        } else {
-            buildList<eu.kanade.presentation.util.Tab> {
-                add(LibraryTab)
-                if (suwayomiActive) add(SuwayomiBrowseTab)
-                addAll(organizationTabs)
-                add(HistoryTab)
-                add(MoreTab)
+        val libraryTabs: List<ConnectionLibraryTab> = remember(contentScopes) {
+            buildList {
+                if (LibraryContentScope.COMIC in contentScopes) add(ComicsTab)
+                if (LibraryContentScope.BOOK in contentScopes) add(BooksTab)
+                if (isEmpty()) add(LibraryTab)
             }
         }
-        TabNavigator(tab = defaultLibraryTab, key = TabNavigatorKey) { tabNavigator ->
+        val defaultLibraryTab: ConnectionLibraryTab = libraryTabs.first()
+        val defaultRootTab: eu.kanade.presentation.util.Tab =
+            if (dashboardActive) koharia.connection.ui.DashboardHomeTab else defaultLibraryTab
+        val tabs = buildList<eu.kanade.presentation.util.Tab> {
+            if (dashboardActive) add(koharia.connection.ui.DashboardHomeTab)
+            addAll(libraryTabs)
+            if (suwayomiActive) add(SuwayomiBrowseTab)
+            addAll(organizationTabs)
+            if (statisticsActive) add(koharia.connection.ui.StatisticsTab)
+            add(HistoryTab)
+            add(MoreTab)
+        }
+        TabNavigator(tab = defaultRootTab, key = TabNavigatorKey) { tabNavigator ->
             val activity = LocalContext.current as? Activity
 
             // Provide usable navigator to content screen
@@ -187,43 +200,42 @@ object HomeScreen : Screen() {
                 }
             }
 
+            val goToRootTab = { tabNavigator.current = defaultRootTab }
             val goToLibraryTab = { tabNavigator.current = defaultLibraryTab }
             val refreshController = LocalEInkAppRefreshController.current
             LaunchedEffect(tabNavigator.current.key) {
                 refreshController?.request(EInkRefreshReason.TAB, tabNavigator.current.key)
             }
 
-            BackHandler(enabled = tabNavigator.current != defaultLibraryTab, onBack = goToLibraryTab)
+            BackHandler(enabled = tabNavigator.current != defaultRootTab, onBack = goToRootTab)
             // Backgrounding, tab changes, and nested screens keep the browse session. Only a
-            // back press from the root library screen starts a fresh session on the next launch.
+            // back press from the root screen starts a fresh session on the next launch.
             BackHandler(
                 enabled = activity != null &&
                     navigator.lastItem is HomeScreen &&
-                    tabNavigator.current == defaultLibraryTab,
+                    tabNavigator.current == defaultRootTab,
             ) {
                 ConnectionLibraryTab.clearAllRuntimeState()
                 activity?.finish()
             }
 
-            LaunchedEffect(classificationEnabled, suwayomiActive, organizationNavigation) {
+            LaunchedEffect(libraryTabs, dashboardActive, suwayomiActive, organizationNavigation, statisticsActive) {
                 tabNavigator.current =
                     when {
                         tabNavigator.current !in tabs -> {
                             if (tabNavigator.current is koharia.connection.ui.ConnectionOrganizationTab) {
-                                organizationTabs.firstOrNull() ?: defaultLibraryTab
+                                organizationTabs.firstOrNull() ?: defaultRootTab
                             } else {
-                                defaultLibraryTab
+                                defaultRootTab
                             }
                         }
-                        !suwayomiActive && tabNavigator.current == SuwayomiBrowseTab -> defaultLibraryTab
-                        classificationEnabled && tabNavigator.current == LibraryTab -> ComicsTab
-                        !classificationEnabled &&
-                            (tabNavigator.current == ComicsTab || tabNavigator.current == BooksTab) -> LibraryTab
+                        !suwayomiActive && tabNavigator.current == SuwayomiBrowseTab -> defaultRootTab
+                        tabNavigator.current == LibraryTab && LibraryTab !in libraryTabs -> defaultLibraryTab
                         else -> tabNavigator.current
                     }
             }
 
-            LaunchedEffect(classificationEnabled, suwayomiActive) {
+            LaunchedEffect(libraryTabs, dashboardActive, suwayomiActive, statisticsActive) {
                 launch {
                     librarySearchEvent.receiveAsFlow().collectLatest {
                         goToLibraryTab()
@@ -240,7 +252,7 @@ object HomeScreen : Screen() {
                     openTabEvent.receiveAsFlow().collectLatest {
                         tabNavigator.current = when (it) {
                             is Tab.Library -> defaultLibraryTab
-                            Tab.Updates -> if (classificationEnabled) BooksTab else LibraryTab
+                            Tab.Updates -> if (BooksTab in libraryTabs) BooksTab else defaultLibraryTab
                             Tab.History -> HistoryTab
                             is Tab.More -> MoreTab
                             Tab.Browse -> if (suwayomiActive) SuwayomiBrowseTab else defaultLibraryTab

@@ -59,14 +59,19 @@ class KavitaCatalog(
     suspend fun libraries(refresh: Boolean = false): List<KavitaLibrary> = cached("libraries", refresh) {
         api.libraries()
     }
+    fun observeLibraries(): Flow<List<KavitaLibrary>> =
+        repository.observeCachedGroups(connectionId, account, listOf("libraries")).map { rows ->
+            checkSession()
+            val payload = rows.firstOrNull { it.group == "libraries" }?.payload ?: return@map emptyList()
+            runCatching { json.decodeFromString<List<KavitaLibrary>>(payload) }.getOrDefault(emptyList())
+        }.distinctUntilChanged()
     suspend fun history(refresh: Boolean = false): List<KavitaHistoryEntry> = cached("history", refresh) {
         api.readingHistory()
     }
     suspend fun scrobbleStatuses(refresh: Boolean = false): List<KavitaScrobbleStatus> =
         cached("scrobbling/status", refresh) { api.get("Scrobbling/scrobble-settings") }
-    suspend fun requireLibrary(id: Long) {
-        if (libraries().none { it.id == id }) throw KavitaException(KavitaException.Reason.PERMISSION)
-    }
+    suspend fun requireLibrary(id: Long): KavitaLibrary =
+        libraries().firstOrNull { it.id == id } ?: throw KavitaException(KavitaException.Reason.PERMISSION)
     suspend fun series(
         id: Long,
         refresh: Boolean = false,
@@ -153,6 +158,13 @@ class KavitaCatalog(
     suspend fun lists(refresh: Boolean = false): List<KavitaList> = cached("resource/ReadingList", refresh) {
         api.allReadingLists()
     }
+    suspend fun collections(refresh: Boolean = false): List<KavitaCollection> = cached("resource/Collection", refresh) {
+        api.get("Collection")
+    }
+    suspend fun readingListItems(id: Long, refresh: Boolean = false): List<KavitaListItem> =
+        cached("resource/ReadingList/items?readingListId=$id", refresh) {
+            api.get<List<KavitaListItem>>("ReadingList/items?readingListId=$id").sortedBy { it.order }
+        }
     suspend fun annotationPage(page: Int, filter: JsonElement, refresh: Boolean = false): KavitaAnnotationPage =
         cached("annotation-browser/" + filter.toString().encodeUtf8().sha256().hex() + "/$page", refresh) {
             api.annotationPage(page, filter)

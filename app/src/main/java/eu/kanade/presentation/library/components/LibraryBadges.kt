@@ -1,9 +1,9 @@
 package eu.kanade.presentation.library.components
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.semantics.contentDescription
@@ -168,17 +169,21 @@ internal fun LibraryReadProgressCorner(
     val cornerColor = MaterialTheme.colorScheme.primaryContainer
     val progressColor = MaterialTheme.colorScheme.primary
     Box(modifier = modifier.size(LibraryReadProgressCornerSize)) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            drawPath(
-                path = Path().apply {
-                    moveTo(0f, 0f)
-                    lineTo(size.width, 0f)
-                    lineTo(size.width, size.height)
-                    close()
+        Spacer(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val path = Path().apply {
+                        moveTo(0f, 0f)
+                        lineTo(size.width, 0f)
+                        lineTo(size.width, size.height)
+                        close()
+                    }
+                    onDrawBehind {
+                        drawPath(path = path, color = cornerColor)
+                    }
                 },
-                color = cornerColor,
-            )
-        }
+        )
         Text(
             text = text ?: "$readCount/$totalChapterCount",
             color = progressColor,
@@ -193,6 +198,83 @@ internal fun LibraryReadProgressCorner(
                 .align(Alignment.TopEnd)
                 .offset(x = (-1).dp, y = 5.dp)
                 .rotate(45f),
+        )
+    }
+}
+
+@Composable
+internal fun LibraryCompletedCorner(
+    modifier: Modifier = Modifier,
+) {
+    val cornerColor = MaterialTheme.colorScheme.primaryContainer
+    val iconColor = MaterialTheme.colorScheme.primary
+    Box(modifier = modifier.size(LibraryReadProgressCornerSize)) {
+        Spacer(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val path = Path().apply {
+                        moveTo(0f, 0f)
+                        lineTo(size.width, 0f)
+                        lineTo(size.width, size.height)
+                        close()
+                    }
+                    onDrawBehind {
+                        drawPath(path = path, color = cornerColor)
+                    }
+                },
+        )
+        Icon(
+            imageVector = Icons.Filled.Check,
+            contentDescription = null,
+            tint = iconColor,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 3.dp, end = 3.dp)
+                .size(13.dp),
+        )
+    }
+}
+
+@Composable
+internal fun LibraryCornerBadgeStart(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    if (text.isBlank()) return
+
+    val cornerColor = MaterialTheme.colorScheme.primaryContainer
+    val textColor = MaterialTheme.colorScheme.primary
+    Box(modifier = modifier.size(LibraryReadProgressCornerSize)) {
+        Spacer(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val path = Path().apply {
+                        moveTo(0f, 0f)
+                        lineTo(size.width, 0f)
+                        lineTo(0f, size.height)
+                        close()
+                    }
+                    onDrawBehind {
+                        drawPath(path = path, color = cornerColor)
+                    }
+                },
+        )
+        Text(
+            text = text,
+            color = textColor,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 8.sp,
+                lineHeight = 8.sp,
+            ),
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .offset(x = 2.dp, y = 5.dp)
+                .rotate(-45f),
         )
     }
 }

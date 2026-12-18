@@ -237,6 +237,24 @@ data class KavitaList(
     val name: String = "",
     val summary: String = "",
     val ownerUserName: String = "",
+    val itemCount: Int = 0,
+)
+
+@Serializable
+data class KavitaCollection(
+    val id: Long,
+    val title: String = "",
+    val summary: String = "",
+    val owner: String = "",
+    val itemCount: Int = 0,
+    val promoted: Boolean = false,
+)
+
+@Serializable
+data class KavitaListItemChapter(
+    val id: Long = 0,
+    val range: String = "",
+    val titleName: String = "",
 )
 
 @Serializable
@@ -250,7 +268,13 @@ data class KavitaListItem(
     val seriesFormat: Int = 2,
     val title: String = "",
     val seriesName: String = "",
-)
+    val chapterTitleName: String = "",
+    val chapter: KavitaListItemChapter? = null,
+    val pagesRead: Int = 0,
+    val pagesTotal: Int = 0,
+) {
+    val isCompleted: Boolean get() = pagesTotal > 0 && pagesRead >= pagesTotal
+}
 
 @Serializable
 data class KavitaAnnotation(
@@ -298,4 +322,18 @@ internal fun kavitaLibraryMatchesScope(type: Int, scope: LibraryContentScope): B
     LibraryContentScope.ALL -> true
     LibraryContentScope.BOOK -> type == 2 || type == 4
     LibraryContentScope.COMIC -> type in setOf(0, 1, 3, 5)
+}
+
+internal fun kavitaContentScopes(
+    libraries: List<KavitaLibrary>,
+    visibleLibraryIds: Set<Long>?,
+): Set<LibraryContentScope> {
+    val active = if (visibleLibraryIds == null) libraries else libraries.filter { it.id in visibleLibraryIds }
+    if (active.isEmpty()) return setOf(LibraryContentScope.ALL)
+    val hasComic = active.any { kavitaLibraryMatchesScope(it.type, LibraryContentScope.COMIC) }
+    val hasBook = active.any { kavitaLibraryMatchesScope(it.type, LibraryContentScope.BOOK) }
+    return buildSet {
+        if (hasComic) add(LibraryContentScope.COMIC)
+        if (hasBook) add(LibraryContentScope.BOOK)
+    }.ifEmpty { setOf(LibraryContentScope.ALL) }
 }

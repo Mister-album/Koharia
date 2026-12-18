@@ -289,6 +289,8 @@ class KavitaApiClient(
     }
     fun cover(id: Long, version: String = "") = url("Image/series-cover", "seriesId" to id, "v" to version).toString()
     fun chapterCover(id: Long) = url("Image/chapter-cover", "chapterId" to id).toString()
+    fun collectionCover(id: Long) = url("Image/collection-cover", "collectionTagId" to id).toString()
+    fun readingListCover(id: Long) = url("Image/readinglist-cover", "readingListId" to id).toString()
     fun page(
         id: Long,
         index: Int,
