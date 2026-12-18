@@ -1,5 +1,6 @@
 package koharia.kavita.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +13,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.layout.LazyLayoutCacheWindow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.ExperimentalMaterialApi
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Refresh
@@ -102,7 +105,7 @@ private data class KavitaHomeShelf(
 )
 
 class KavitaHomeScreen(private val sourceId: Long) : Screen() {
-    @OptIn(ExperimentalMaterialApi::class)
+    @OptIn(ExperimentalMaterialApi::class, ExperimentalFoundationApi::class)
     @Composable
     override fun Content() {
         val source = Injekt.get<SourceManager>().get(sourceId) as? KavitaSource
@@ -230,36 +233,42 @@ class KavitaHomeScreen(private val sourceId: Long) : Screen() {
                             }
                         }
                     }
-                    else -> LazyColumn(
-                        contentPadding = PaddingValues(
-                            top = padding.calculateTopPadding() + 8.dp,
-                            bottom = padding.calculateBottomPadding() + 16.dp,
-                        ),
-                        verticalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        items(shelves, key = { it.id }, contentType = { "shelf" }) { shelf ->
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Text(
-                                        text = dashboardTitle(shelf.row),
-                                        style = MaterialTheme.typography.titleMedium,
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                    shelf.filterJson?.let { json ->
-                                        TextButton(onClick = {
-                                            navigator.push(KavitaLibraryScreen(sourceId, null, true, json))
-                                        }) {
-                                            Text(stringResource(MR.strings.kavita_home_see_all))
+                    else -> {
+                        val cacheWindow = remember { LazyLayoutCacheWindow(aheadFraction = 0.5f, behindFraction = 0.2f) }
+                        val listState = rememberLazyListState(cacheWindow = cacheWindow)
+                        LazyColumn(
+                            state = listState,
+                            contentPadding = PaddingValues(
+                                top = padding.calculateTopPadding() + 8.dp,
+                                bottom = padding.calculateBottomPadding() + 16.dp,
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(16.dp),
+                        ) {
+                            items(shelves, key = { it.id }, contentType = { "shelf" }) { shelf ->
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = dashboardTitle(shelf.row),
+                                            style = MaterialTheme.typography.titleMedium,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        shelf.filterJson?.let { json ->
+                                            TextButton(onClick = {
+                                                navigator.push(KavitaLibraryScreen(sourceId, null, true, json))
+                                            }) {
+                                                Text(stringResource(MR.strings.kavita_home_see_all))
+                                            }
                                         }
                                     }
-                                }
-                                LazyRow(
-                                    contentPadding = PaddingValues(horizontal = 16.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                ) {
+                                    val rowState = rememberLazyListState(cacheWindow = cacheWindow)
+                                    LazyRow(
+                                        state = rowState,
+                                        contentPadding = PaddingValues(horizontal = 16.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                    ) {
                                     items(
                                         shelf.series,
                                         key = { "${shelf.id}-${it.id}" },
@@ -330,6 +339,7 @@ class KavitaHomeScreen(private val sourceId: Long) : Screen() {
                                     }
                                 }
                             }
+                        }
                         }
                     }
                 }
